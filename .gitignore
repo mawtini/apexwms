@@ -1,0 +1,22 @@
+
+!.env.example
+# build output & secrets
+*.log
+.DS_Store
+.env
+.env*
+build/
+coverage/
+dist-service/
+dist/
+node_modules/
+release/
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.bak
+*.dump
+.kettler-auth-secret
+pgpass.conf
