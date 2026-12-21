@@ -101,6 +101,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
   // All roles, in the order they were created (Admin first). Comes from the server's Role Permissions Matrix.
   const roleNames: UserRole[] = Object.keys(customRolePermissions || ROLE_DEFINITIONS);
 
+  // The Role Permissions Matrix tab is only shown to Admin (the server also refuses changes from anyone else).
+  const isAdmin = currentUser.role === 'Admin';
+
   // Create User state
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createName, setCreateName] = useState('');
@@ -293,6 +296,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
             <span>Switch Active Profile / Test Role</span>
           </button>
 
+          {isAdmin && (
           <button
             onClick={() => setActiveTab('matrix')}
             className={`py-2.5 px-4 rounded-t-xl transition-all cursor-pointer flex items-center space-x-2 ${
@@ -304,6 +308,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
             <Key className="w-4 h-4 text-amber-600" />
             <span>Role Permissions Matrix</span>
           </button>
+          )}
 
           <button
             onClick={() => setActiveTab('users')}
@@ -466,7 +471,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
         )}
 
         {/* TAB 2: PERMISSIONS MATRIX */}
-        {activeTab === 'matrix' && (
+        {activeTab === 'matrix' && isAdmin && (
           <div className="space-y-4">
             {/* Security Control Header Banner */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">

@@ -680,6 +680,10 @@ app.get('/api/role-permissions', (req, res) => {
   res.json(rolePermsState);
 });
 app.put('/api/role-permissions', (req, res) => {
+  // Only the Admin role may change the Role Permissions Matrix (not just anyone with "settings:manage").
+  if ((req as any).user?.role !== ADMIN_ROLE) {
+    return res.status(403).json({ error: 'Only an Admin can change role permissions.' });
+  }
   const incoming = req.body as RolePermissions;
   const valid: WmsPermission[] = [
     'inventory:read', 'inventory:write', 'inbound:receive', 'traceability:view', 'quarantine:manage',

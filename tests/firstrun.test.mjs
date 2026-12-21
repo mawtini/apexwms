@@ -63,3 +63,15 @@ test('role permissions are stored on the server and enforced', async () => {
   assert.equal((await call('PUT', '/api/role-permissions', perms, token)).status, 200);
   assert.equal((await call('POST', '/api/inventory/receive', body, rt)).status, 403); // now refused
 });
+
+test('only the Admin role may change role permissions, even if another role has settings:manage', async () => {
+  const token = (await call('POST', '/api/auth/login', { email: 'boss@mayralab.test', password: 'NewPass12345' })).body.token;
+  const perms = (await call('GET', '/api/role-permissions', undefined, token)).body;
+  perms.Warehouse = [...new Set([...perms.Warehouse, 'settings:manage'])];
+  assert.equal((await call('PUT', '/api/role-permissions', perms, token)).status, 200);
+  await call('POST', '/api/users', { name: 'Wally Warehouse', email: 'wally@test', role: 'Warehouse', password: 'Warehouse123' }, token);
+  const wt = (await call('POST', '/api/auth/login', { email: 'wally@test', password: 'Warehouse123' })).body.token;
+  const res = await call('PUT', '/api/role-permissions', { ...perms, QA: [] }, wt);
+  assert.equal(res.status, 403);
+  assert.notDeepEqual((await call('GET', '/api/role-permissions', undefined, token)).body.QA, []);
+});
