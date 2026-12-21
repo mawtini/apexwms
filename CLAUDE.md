@@ -1,0 +1,45 @@
+# ApexWMS – notes for Claude
+
+## What this is
+ApexWMS is a warehouse management system (React + Vite front end, Node/Express `server.ts`, SQL Server database).
+It runs together with the company's MES (separate repo: https://github.com/mawtini/mes), which sends finished-goods
+lots to ApexWMS after QC Pass.
+
+The person working on this is new to this kind of setup: explain changes step by step, one part at a time,
+and say which file to change and why.
+
+## Machines
+- **Dev PC:** the old laptop. Code in `C:\Dev\apexwms`. Test SQL Server on the laptop (default instance, port 1433).
+  `.env` points at the laptop's own database. Never point it at the server.
+- **Server:** Lenovo SR250, Windows Server 2025, `192.168.0.46`. ApexWMS on port 3000, MES on port 3100.
+  ApexWMS runs from the compiled copy in `C:\ApexWMS\service` (`server.cjs` + `dist`), with its own `.env`.
+- Both machines use **Node 24 LTS**. Don't use other major versions (Node 26 broke `npm ci` on the MES).
+
+## Commands (PowerShell, in C:\Dev\apexwms)
+- `npm ci` – install exact packages from the lock file
+- `npm run dev` – run from source at http://localhost:3000
+- `npm test` – 56 tests, all must pass before committing
+- `npm run build` – front end + `dist/server.cjs`
+- `npm run build:service` – service build to `dist-service/server.cjs`
+- `npm run desktop:dist` – workstation installer (.exe)
+
+## Rules
+- **Keep the MES sync.** `POST /api/integration/mes/finished-goods` in `server.ts`, the `keepAuditUser` check in the
+  audit middleware, the Batch MES fields in `src/types/wms.ts` (`source`, `mesLotNumber`, `mesBatchNumber`,
+  `mesReceivedQty`, `mesHold`) and `tests/mes-integration.test.mjs`. The route answers 503 while SQL Server is
+  not connected, so the MES keeps its lots.
+- In production ApexWMS waits for SQL Server at start-up (retries every 5 s, every 120 s after a refused login) and
+  never falls back to temporary memory. Don't remove this.
+- ApexWMS keeps data in memory and saves only the rows it changed. Nothing else writes to its SQL tables directly.
+- Never commit `.env`, backups (`*.bak`, `*.dump`) or passwords. They are in `.gitignore`.
+- Don't run `npm audit fix --force`.
+- One commit per change, with a clear message. Say when a change needs a database change on the server.
+
+## Workflow
+change → test at localhost:3000 → `npm test` → commit → push → deploy to the server
+(back up DBs and `C:\ApexWMS\service`, pull, build, copy `server.cjs` + `dist`, restart ApexWMS (on the laptop it was the
+scheduled task "ApexWMS Service"; confirm the name on the server at the first deploy), check from another PC) → tag the version (`wms-main-q`, ...).
+Current deployed version: tag `wms-main-p`.
+
+## History and decisions
+See the claude.ai Project "Warehouse Management System", doc `claude/MES-ApexWMS-integration.md`.
