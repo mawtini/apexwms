@@ -75,3 +75,51 @@ test('only the Admin role may change role permissions, even if another role has 
   assert.equal(res.status, 403);
   assert.notDeepEqual((await call('GET', '/api/role-permissions', undefined, token)).body.QA, []);
 });
+
+test('Admin can add, rename and delete roles; others cannot; Admin role is protected', async () => {
+  const token = (await call('POST', '/api/auth/login', { email: 'boss@mayralab.test', password: 'NewPass12345' })).body.token;
+  const wt = (await call('POST', '/api/auth/login', { email: 'wally@test', password: 'Warehouse123' })).body.token;
+
+  // add
+  const added = await call('POST', '/api/roles', { name: 'Logistics' }, token);
+  assert.equal(added.status, 200);
+  assert.deepEqual(added.body.Logistics, ['inventory:read']);
+  assert.equal((await call('POST', '/api/roles', { name: 'logistics' }, token)).status, 400, 'duplicate name (any case)');
+  assert.equal((await call('POST', '/api/roles', { name: '..' }, token)).status, 400, 'bad name');
+  assert.equal((await call('POST', '/api/roles', { name: 'Sneaky' }, wt)).status, 403, 'non-Admin refused');
+
+  // the new role can be given to a user and its permissions edited
+  const made = await call('POST', '/api/users', { name: 'Lou Logistics', email: 'lou@test', role: 'Logistics', password: 'Logistics123' }, token);
+  assert.equal(made.status, 200);
+  const perms = (await call('GET', '/api/role-permissions', undefined, token)).body;
+  perms.Logistics = ['inventory:read', 'orders:view'];
+  assert.deepEqual((await call('PUT', '/api/role-permissions', perms, token)).body.Logistics, ['inventory:read', 'orders:view']);
+
+  // rename: users follow, permissions and position kept
+  assert.equal((await call('PUT', '/api/roles/Logistics', { newName: 'Dispatch' }, wt)).status, 403);
+  const renamed = await call('PUT', '/api/roles/Logistics', { newName: 'Dispatch' }, token);
+  assert.equal(renamed.status, 200);
+  assert.equal(renamed.body.Logistics, undefined);
+  assert.deepEqual(renamed.body.Dispatch, ['inventory:read', 'orders:view']);
+  assert.equal(Object.keys(renamed.body).at(-1), 'Dispatch');
+  const lou = (await call('GET', '/api/users', undefined, token)).body.find((u) => u.email === 'lou@test');
+  assert.equal(lou.role, 'Dispatch');
+  assert.equal((await call('PUT', '/api/roles/Dispatch', { newName: 'qa' }, token)).status, 400, 'clashes with QA');
+
+  // Admin role cannot be renamed or deleted
+  assert.equal((await call('PUT', '/api/roles/Admin', { newName: 'Boss' }, token)).status, 400);
+  assert.equal((await call('DELETE', '/api/roles/Admin', undefined, token)).status, 400);
+
+  // delete: refused while a user has the role
+  assert.equal((await call('DELETE', '/api/roles/Dispatch', undefined, token)).status, 400);
+  assert.equal((await call('PUT', `/api/users/${lou.id}`, { role: 'QA' }, token)).status, 200);
+  assert.equal((await call('DELETE', '/api/roles/Dispatch', undefined, wt)).status, 403);
+  const del = await call('DELETE', '/api/roles/Dispatch', undefined, token);
+  assert.equal(del.status, 200);
+  assert.equal(del.body.Dispatch, undefined);
+  assert.equal((await call('POST', '/api/users', { name: 'x', email: 'x@test', role: 'Dispatch', password: 'Whatever123' }, token)).status, 400);
+
+  // role names with spaces work in the address
+  assert.equal((await call('POST', '/api/roles', { name: 'Night Shift' }, token)).status, 200);
+  assert.equal((await call('DELETE', `/api/roles/${encodeURIComponent('Night Shift')}`, undefined, token)).status, 200);
+});

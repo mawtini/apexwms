@@ -13,7 +13,7 @@ import { RoleManagementModal } from './components/RoleManagementModal';
 import { UserProfileModal } from './components/UserProfileModal';
 import { LoginModal } from './components/LoginModal';
 import { DataBackupModal } from './components/DataBackupModal';
-import { fetchInventory, fetchOrders, fetchAuditLogs, createAuditLogEntry, fetchUsers, createUser, updateUserProfile, deleteUser, fetchMe, saveRolePermissions, fetchSettings, saveSettings, RolePermissionMap } from './services/api';
+import { fetchInventory, fetchOrders, fetchAuditLogs, createAuditLogEntry, fetchUsers, createUser, updateUserProfile, deleteUser, fetchMe, saveRolePermissions, createRole, renameRole, deleteRole, fetchSettings, saveSettings, RolePermissionMap } from './services/api';
 import { AUTH_EXPIRED_EVENT, getToken, setToken } from './services/http';
 import { ProductSKU, Location, Batch, PickOrder, StockMovement, AuditLogEntry, AuditCategory, WarehouseFacility, StorageZone } from './types/wms';
 import { UserProfile, UserRole, WmsPermission, ROLE_DEFINITIONS } from './types/roles';
@@ -67,13 +67,35 @@ export default function App() {
     );
   };
 
+  // Add / rename / delete roles (Admin only; the server checks too and writes the audit log).
+  // Errors are shown by the matrix form.
+  const handleCreateRole = async (name: string) => {
+    setCustomRolePermissions(await createRole(name));
+  };
+  const handleRenameRole = async (oldName: UserRole, newName: string) => {
+    const next = await renameRole(oldName, newName);
+    setCustomRolePermissions(next);
+    const finalName = Object.keys(next).find((r) => r.toLowerCase() === newName.trim().toLowerCase()) || newName.trim();
+    setUsersList((prev) => prev.map((u) => (u.role === oldName ? { ...u, role: finalName } : u)));
+  };
+  const handleDeleteRole = async (name: UserRole) => {
+    setCustomRolePermissions(await deleteRole(name));
+  };
+
+  // Reset: the standard roles (Admin, Warehouse, QA, Operation) get their default permissions back.
+  // Roles an Admin added keep their permissions.
   const handleResetRolePermissions = () => {
-    pushRolePermissions(defaultPermissionMap());
+    const defaults = defaultPermissionMap();
+    pushRolePermissions(
+      Object.fromEntries(
+        Object.entries(customRolePermissions).map(([role, perms]): [UserRole, WmsPermission[]] => [role, defaults[role] ? [...defaults[role]] : (perms as WmsPermission[])])
+      )
+    );
     logAuditActivity(
       'ROLE_MANAGEMENT',
       'RESET_PERMISSIONS_MATRIX',
       'ROLE_DEFINITIONS',
-      `Admin ${currentUser.name} RESET Role Permission Security Matrix to factory default definitions.`,
+      `Admin ${currentUser.name} RESET the standard roles (Admin, Warehouse, QA, Operation) to their default permissions.`,
       'CRITICAL'
     );
   };
@@ -557,6 +579,9 @@ export default function App() {
         customRolePermissions={customRolePermissions}
         onToggleRolePermission={handleToggleRolePermission}
         onResetRolePermissions={handleResetRolePermissions}
+        onCreateRole={currentUser.role === 'Admin' ? handleCreateRole : undefined}
+        onRenameRole={currentUser.role === 'Admin' ? handleRenameRole : undefined}
+        onDeleteRole={currentUser.role === 'Admin' ? handleDeleteRole : undefined}
       />
 
       {/* User Profile Information Modal */}

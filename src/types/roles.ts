@@ -22,7 +22,8 @@ export function roleNameProblem(name: unknown): string | null {
   if (typeof name !== 'string' || !name.trim()) return 'Enter a role name.';
   const n = name.trim();
   if (n.length > MAX_ROLE_NAME_LENGTH) return `A role name can have at most ${MAX_ROLE_NAME_LENGTH} characters.`;
-  if (!/^[A-Za-z0-9 &()./_-]+$/.test(n)) return 'A role name may only use letters, numbers, spaces and & ( ) . / _ -';
+  if (!/^[A-Za-z0-9 &().,_-]+$/.test(n)) return 'A role name may only use letters, numbers, spaces and & ( ) . , _ -';
+  if (!/[A-Za-z0-9]/.test(n)) return 'A role name must contain at least one letter or number.';
   return null;
 }
 
@@ -53,6 +54,12 @@ export type WmsPermission =
   | 'orders:manage'
   | 'mssql:console'
   | 'settings:manage';
+
+/** Every permission, in the order shown in the Role Permissions Matrix. */
+export const ALL_WMS_PERMISSIONS: WmsPermission[] = [
+  'inventory:read', 'inventory:write', 'inbound:receive', 'traceability:view', 'quarantine:manage',
+  'orders:view', 'orders:pick', 'orders:manage', 'mssql:console', 'settings:manage'
+];
 
 export interface UserProfile {
   id: string;

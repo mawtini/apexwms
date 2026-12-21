@@ -31,7 +31,9 @@ import {
   ROLE_DEFINITIONS,
   INITIAL_USERS,
   hasPermission,
-  roleColor
+  roleColor,
+  roleNameProblem,
+  MAX_ROLE_NAME_LENGTH
 } from '../types/roles';
 
 interface RoleManagementModalProps {
@@ -61,6 +63,9 @@ interface RoleManagementModalProps {
   customRolePermissions?: Record<UserRole, WmsPermission[]>;
   onToggleRolePermission?: (role: UserRole, permission: WmsPermission) => void;
   onResetRolePermissions?: () => void;
+  onCreateRole?: (name: string) => Promise<void>;
+  onRenameRole?: (oldName: UserRole, newName: string) => Promise<void>;
+  onDeleteRole?: (name: UserRole) => Promise<void>;
 }
 
 const ALL_PERMISSIONS: Array<{ key: WmsPermission; label: string; group: string; description: string }> = [
@@ -94,7 +99,10 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
   onToggleAllowNegativeStock,
   customRolePermissions,
   onToggleRolePermission,
-  onResetRolePermissions
+  onResetRolePermissions,
+  onCreateRole,
+  onRenameRole,
+  onDeleteRole
 }) => {
   const [activeTab, setActiveTab] = useState<'switch' | 'matrix' | 'users'>('switch');
 
@@ -137,6 +145,67 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(null), 4000);
+  };
+
+  // Add / rename / delete roles (Role Permissions Matrix, Admin only)
+  const [newRoleName, setNewRoleName] = useState('');
+  const [renamingRole, setRenamingRole] = useState<UserRole | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [roleBusy, setRoleBusy] = useState(false);
+
+  const handleAddRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreateRole) return;
+    const name = newRoleName.trim();
+    const problem = roleNameProblem(name);
+    if (problem) return alert(problem);
+    setRoleBusy(true);
+    try {
+      await onCreateRole(name);
+      setNewRoleName('');
+      showToast(`✅ Added role '${name}'. Tick its permissions in the matrix.`);
+    } catch (err: any) {
+      alert(`Could not add the role: ${err.message}`);
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleRenameRoleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onRenameRole || !renamingRole) return;
+    const name = renameValue.trim();
+    if (name === renamingRole) return setRenamingRole(null);
+    const problem = roleNameProblem(name);
+    if (problem) return alert(problem);
+    setRoleBusy(true);
+    try {
+      await onRenameRole(renamingRole, name);
+      showToast(`✅ Renamed role '${renamingRole}' to '${name}'`);
+      setRenamingRole(null);
+    } catch (err: any) {
+      alert(`Could not rename the role: ${err.message}`);
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleDeleteRoleClick = async (role: UserRole, userCount: number) => {
+    if (!onDeleteRole) return;
+    if (userCount > 0) {
+      alert(`${userCount} user(s) still have the role '${role}'. Give them another role in "User Directory & Role Assignment" first.`);
+      return;
+    }
+    if (!window.confirm(`Delete the role '${role}'? This cannot be undone.`)) return;
+    setRoleBusy(true);
+    try {
+      await onDeleteRole(role);
+      showToast(`🗑️ Deleted role '${role}'`);
+    } catch (err: any) {
+      alert(`Could not delete the role: ${err.message}`);
+    } finally {
+      setRoleBusy(false);
+    }
   };
 
   const handleOpenCreateModal = () => {
@@ -473,56 +542,77 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
         {/* TAB 2: PERMISSIONS MATRIX */}
         {activeTab === 'matrix' && isAdmin && (
           <div className="space-y-4">
-            {/* Security Control Header Banner */}
+            {/* Header banner (this tab is only shown to Admin) */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center space-x-3">
-                <div className={`p-2.5 rounded-xl text-white shadow-xs ${
-                  currentUser.role === 'Admin' ? 'bg-rose-600' : 'bg-slate-600'
-                }`}>
-                  {currentUser.role === 'Admin' ? (
-                    <Edit3 className="w-5 h-5" />
-                  ) : (
-                    <Lock className="w-5 h-5" />
-                  )}
+                <div className="p-2.5 rounded-xl text-white shadow-xs bg-rose-600">
+                  <Edit3 className="w-5 h-5" />
                 </div>
                 <div>
                   <h4 className="font-extrabold text-slate-900 text-sm flex items-center space-x-2">
                     <span>Role Permission Security Matrix</span>
-                    {currentUser.role === 'Admin' ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300">
-                        Admin Editing Active
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-200 text-slate-700">
-                        Read-Only Mode
-                      </span>
-                    )}
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300">
+                      Admin Only
+                    </span>
                   </h4>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {currentUser.role === 'Admin'
-                      ? 'As an Admin, click any ALLOWED / DENIED cell in the matrix below to toggle or edit capabilities for any role in real time.'
-                      : 'Log in as System Administrator (Admin) to edit role capabilities in this matrix.'}
+                    Click any ALLOWED / DENIED cell to change what a role may do. Add a role below; rename or delete a role with the
+                    buttons under its name. The Admin role can't be renamed or deleted.
                   </p>
                 </div>
               </div>
 
-              {currentUser.role === 'Admin' && onResetRolePermissions && (
+              {onResetRolePermissions && (
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm('Reset all role permissions to factory WMS defaults?')) {
+                    if (
+                      window.confirm(
+                        'Reset the standard roles (Admin, Warehouse, QA, Operation) to their default permissions?\n\nRoles you added keep their permissions.'
+                      )
+                    ) {
                       onResetRolePermissions();
-                      showToast('🔄 Reset Role Permission Matrix to factory defaults');
+                      showToast('🔄 Standard roles reset to their default permissions');
                     }
                   }}
                   className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shrink-0"
-                  title="Reset to original WMS role permission matrix"
+                  title="Give the standard roles their default permissions again"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
                   <span>Reset Defaults</span>
                 </button>
               )}
             </div>
+
+            {/* Add a role */}
+            {onCreateRole && (
+              <form
+                onSubmit={handleAddRole}
+                className="p-3.5 bg-white border border-slate-200 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-2"
+              >
+                <label htmlFor="new-role-name" className="text-xs font-bold text-slate-700 shrink-0">
+                  Add role:
+                </label>
+                <input
+                  id="new-role-name"
+                  type="text"
+                  value={newRoleName}
+                  onChange={(e) => setNewRoleName(e.target.value)}
+                  maxLength={MAX_ROLE_NAME_LENGTH}
+                  placeholder="Role name, e.g. Logistics"
+                  className="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-purple-600"
+                />
+                <button
+                  type="submit"
+                  disabled={roleBusy || !newRoleName.trim()}
+                  className="flex items-center justify-center space-x-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Add Role</span>
+                </button>
+                <span className="text-[11px] text-slate-500 sm:ml-1">A new role starts with View Inventory only.</span>
+              </form>
+            )}
 
             {/* Matrix Data Table */}
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
@@ -533,14 +623,75 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     {roleNames.map((r) => {
                       const rolesList = customRolePermissions ? customRolePermissions[r] || [] : ROLE_DEFINITIONS[r]?.permissions || [];
                       const count = rolesList.length;
+                      const userCount = usersList.filter((u) => u.role === r).length;
+                      const isRenaming = renamingRole === r;
                       return (
-                        <th key={r} className="py-3.5 px-3 text-center">
-                          <div className={`font-extrabold text-xs ${roleColor(r).text}`}>
-                            {r}
-                          </div>
+                        <th key={r} className="py-3.5 px-3 text-center align-top">
+                          {isRenaming ? (
+                            <form onSubmit={handleRenameRoleSubmit} className="flex flex-col items-center gap-1 normal-case">
+                              <input
+                                type="text"
+                                value={renameValue}
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                maxLength={MAX_ROLE_NAME_LENGTH}
+                                autoFocus
+                                aria-label={`New name for role ${r}`}
+                                className="w-28 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-900 font-sans focus:outline-none focus:border-purple-600"
+                              />
+                              <div className="flex gap-1">
+                                <button
+                                  type="submit"
+                                  disabled={roleBusy || !renameValue.trim()}
+                                  className="px-2 py-0.5 rounded-md bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-[10px] font-bold font-sans cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRenamingRole(null)}
+                                  className="px-2 py-0.5 rounded-md bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold font-sans cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className={`font-extrabold text-xs normal-case ${roleColor(r).text}`}>{r}</div>
+                          )}
                           <div className="text-[10px] text-slate-500 font-sans font-normal lowercase mt-0.5">
-                            ({count}/{ALL_PERMISSIONS.length} granted)
+                            ({count}/{ALL_PERMISSIONS.length} granted, {userCount} user{userCount === 1 ? '' : 's'})
                           </div>
+                          {r !== 'Admin' && !isRenaming && (onRenameRole || onDeleteRole) && (
+                            <div className="flex justify-center gap-1 mt-1.5">
+                              {onRenameRole && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingRole(r);
+                                    setRenameValue(r);
+                                  }}
+                                  disabled={roleBusy}
+                                  className="p-1 rounded-md text-slate-500 hover:text-blue-700 hover:bg-blue-100 cursor-pointer"
+                                  title={`Rename role '${r}'`}
+                                  aria-label={`Rename role ${r}`}
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {onDeleteRole && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRoleClick(r, userCount)}
+                                  disabled={roleBusy}
+                                  className="p-1 rounded-md text-slate-500 hover:text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                  title={userCount > 0 ? `Role '${r}' still has ${userCount} user(s)` : `Delete role '${r}'`}
+                                  aria-label={`Delete role ${r}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </th>
                       );
                     })}

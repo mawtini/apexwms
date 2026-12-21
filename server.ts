@@ -17,7 +17,7 @@ import {
   INITIAL_FACILITIES,
   INITIAL_ZONES
 } from './src/data/initialData';
-import { INITIAL_USERS, UserProfile, UserRole, WmsPermission, ADMIN_ROLE, ROLE_DEFINITIONS } from './src/types/roles';
+import { INITIAL_USERS, UserProfile, UserRole, WmsPermission, ADMIN_ROLE, ROLE_DEFINITIONS, ALL_WMS_PERMISSIONS, roleNameProblem } from './src/types/roles';
 import { calculateOptimizedPickRoute } from './src/utils/routeOptimizer';
 import { Batch, PickOrder, StockMovement, ProductSKU, Location, AuditLogEntry, PurchaseOrder, CustomerProfile, WarehouseFacility, StorageZone } from './src/types/wms';
 import { Persistence, MemoryStore, SqlServerStore, connectWithRetry, sqlConfigFromEnv, Store } from './server/store';
@@ -685,10 +685,7 @@ app.put('/api/role-permissions', (req, res) => {
     return res.status(403).json({ error: 'Only an Admin can change role permissions.' });
   }
   const incoming = req.body as RolePermissions;
-  const valid: WmsPermission[] = [
-    'inventory:read', 'inventory:write', 'inbound:receive', 'traceability:view', 'quarantine:manage',
-    'orders:view', 'orders:pick', 'orders:manage', 'mssql:console', 'settings:manage'
-  ];
+  const valid = ALL_WMS_PERMISSIONS;
   const roles: UserRole[] = Object.keys(rolePermsState);
   const next = {} as RolePermissions;
   for (const r of roles) {
@@ -703,6 +700,97 @@ app.put('/api/role-permissions', (req, res) => {
     if (!next.Admin.includes(must)) next.Admin.push(must);
   }
   rolePermsState = next;
+  res.json(rolePermsState);
+});
+
+// ---------------------------------------------------------------------------
+// Add / rename / delete roles (Admin only). Admin itself can't be renamed or deleted.
+// ---------------------------------------------------------------------------
+function requireAdmin(req: express.Request, res: express.Response): StoredUser | null {
+  const me = (req as any).user as StoredUser | undefined;
+  if (!me || me.role !== ADMIN_ROLE) {
+    res.status(403).json({ error: 'Only an Admin can add, rename or delete roles.' });
+    return null;
+  }
+  return me;
+}
+
+/** Name of an existing role that matches ignoring upper/lower case, if any. */
+function sameRoleName(name: string, except?: string): string | undefined {
+  const lower = name.toLowerCase();
+  return Object.keys(rolePermsState).find((r) => r !== except && r.toLowerCase() === lower);
+}
+
+function roleAudit(me: StoredUser, actionType: string, target: string, details: string, severity: AuditLogEntry['severity']) {
+  auditLogsState.unshift({
+    id: `AUD-${uid()}`,
+    timestamp: nowStamp(),
+    userId: me.id,
+    userName: me.name,
+    userRole: me.role,
+    actionCategory: 'ROLE_MANAGEMENT',
+    actionType,
+    targetEntity: `Role ${target}`,
+    details,
+    severity
+  } as AuditLogEntry);
+}
+
+// POST /api/roles  { name } - add a role. It starts with "View Inventory" only.
+app.post('/api/roles', (req, res) => {
+  const me = requireAdmin(req, res);
+  if (!me) return;
+  const problem = roleNameProblem(req.body?.name);
+  if (problem) return res.status(400).json({ error: problem });
+  const name = String(req.body.name).trim();
+  const clash = sameRoleName(name);
+  if (clash) return res.status(400).json({ error: `A role named '${clash}' already exists.` });
+  rolePermsState = { ...rolePermsState, [name]: ['inventory:read'] };
+  roleAudit(me, 'ROLE_CREATED', name, `Admin ${me.name} added role '${name}' (starts with View Inventory only).`, 'WARNING');
+  res.json(rolePermsState);
+});
+
+// PUT /api/roles/:name  { newName } - rename a role. Users with that role move to the new name.
+app.put('/api/roles/:name', (req, res) => {
+  const me = requireAdmin(req, res);
+  if (!me) return;
+  const oldName = req.params.name;
+  if (!roleExists(oldName)) return res.status(404).json({ error: `Role '${oldName}' not found.` });
+  if (oldName === ADMIN_ROLE) return res.status(400).json({ error: 'The Admin role cannot be renamed.' });
+  const problem = roleNameProblem(req.body?.newName);
+  if (problem) return res.status(400).json({ error: problem });
+  const newName = String(req.body.newName).trim();
+  if (newName === oldName) return res.json(rolePermsState);
+  const clash = sameRoleName(newName, oldName);
+  if (clash) return res.status(400).json({ error: `A role named '${clash}' already exists.` });
+
+  // Rebuild the list so the role keeps its place in the matrix.
+  const next: RolePermissions = {};
+  for (const [r, perms] of Object.entries(rolePermsState)) next[r === oldName ? newName : r] = perms;
+  rolePermsState = next;
+  const moved = usersState.filter((u) => u.role === oldName);
+  moved.forEach((u) => (u.role = newName));
+  roleAudit(me, 'ROLE_RENAMED', newName, `Admin ${me.name} renamed role '${oldName}' to '${newName}' (${moved.length} user(s) moved).`, 'WARNING');
+  res.json(rolePermsState);
+});
+
+// DELETE /api/roles/:name - delete a role that no user has.
+app.delete('/api/roles/:name', (req, res) => {
+  const me = requireAdmin(req, res);
+  if (!me) return;
+  const name = req.params.name;
+  if (!roleExists(name)) return res.status(404).json({ error: `Role '${name}' not found.` });
+  if (name === ADMIN_ROLE) return res.status(400).json({ error: 'The Admin role cannot be deleted.' });
+  const holders = usersState.filter((u) => u.role === name);
+  if (holders.length > 0) {
+    return res.status(400).json({
+      error: `${holders.length} user(s) still have the role '${name}' (${holders.map((u) => u.name).join(', ')}). Give them another role first.`
+    });
+  }
+  const next: RolePermissions = {};
+  for (const [r, perms] of Object.entries(rolePermsState)) if (r !== name) next[r] = perms;
+  rolePermsState = next;
+  roleAudit(me, 'ROLE_DELETED', name, `Admin ${me.name} deleted role '${name}'.`, 'CRITICAL');
   res.json(rolePermsState);
 });
 

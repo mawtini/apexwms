@@ -919,6 +919,35 @@ export async function saveRolePermissions(map: RolePermissionMap): Promise<RoleP
   return res.json();
 }
 
+/** Add a role (Admin only). Returns the new full role list with permissions. */
+export async function createRole(name: string): Promise<RolePermissionMap> {
+  const res = await apiFetch('/api/roles', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name })
+  });
+  if (!res.ok) throw new Error(await errorText(res, 'Could not add the role.'));
+  return res.json();
+}
+
+/** Rename a role (Admin only). Users with the role move to the new name. */
+export async function renameRole(oldName: string, newName: string): Promise<RolePermissionMap> {
+  const res = await apiFetch(`/api/roles/${encodeURIComponent(oldName)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ newName })
+  });
+  if (!res.ok) throw new Error(await errorText(res, 'Could not rename the role.'));
+  return res.json();
+}
+
+/** Delete a role that no user has (Admin only). */
+export async function deleteRole(name: string): Promise<RolePermissionMap> {
+  const res = await apiFetch(`/api/roles/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await errorText(res, 'Could not delete the role.'));
+  return res.json();
+}
+
 // ---------------------------------------------------------------------------
 // AI AGENT ACCESS API HELPERS
 // ---------------------------------------------------------------------------
