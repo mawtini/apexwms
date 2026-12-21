@@ -27,7 +27,7 @@ export default function App() {
   const [showBackupModal, setShowBackupModal] = useState(false);
 
   // Who is signed in. Nothing is shown until the server has accepted a login.
-  const SIGNED_OUT_USER: UserProfile = { id: '', name: '', email: '', role: 'Picker', department: '', shift: '', badgeCode: '' };
+  const SIGNED_OUT_USER: UserProfile = { id: '', name: '', email: '', role: '', department: '', shift: '', badgeCode: '' };
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [currentUser, setCurrentUser] = useState<UserProfile>(SIGNED_OUT_USER);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
@@ -38,12 +38,8 @@ export default function App() {
   const [showUserProfileModal, setShowUserProfileModal] = useState<boolean>(false);
 
   // Role permission matrix: stored on the server so every computer follows the same rules.
-  const defaultPermissionMap = (): Record<UserRole, WmsPermission[]> => ({
-    Admin: [...ROLE_DEFINITIONS.Admin.permissions],
-    'Warehouse Manager': [...ROLE_DEFINITIONS['Warehouse Manager'].permissions],
-    Picker: [...ROLE_DEFINITIONS.Picker.permissions],
-    Receiver: [...ROLE_DEFINITIONS.Receiver.permissions]
-  });
+  const defaultPermissionMap = (): Record<UserRole, WmsPermission[]> =>
+    Object.fromEntries(Object.entries(ROLE_DEFINITIONS).map(([role, def]) => [role, [...def.permissions]]));
   const [customRolePermissions, setCustomRolePermissions] = useState<Record<UserRole, WmsPermission[]>>(defaultPermissionMap);
 
   const pushRolePermissions = async (next: RolePermissionMap) => {
@@ -53,7 +49,7 @@ export default function App() {
     } catch (err: any) {
       alert(`Could not save role permissions: ${err.message}`);
       const me = await fetchMe();
-      if (me) setCustomRolePermissions({ ...defaultPermissionMap(), ...me.rolePermissions });
+      if (me) setCustomRolePermissions(me.rolePermissions);
     }
   };
 
@@ -211,7 +207,7 @@ export default function App() {
         const me = await fetchMe();
         if (me) {
           setCurrentUser(me.user);
-          setCustomRolePermissions({ ...defaultPermissionMap(), ...me.rolePermissions });
+          setCustomRolePermissions(me.rolePermissions);
           setIsLoggedIn(true);
         } else {
           setToken('');
@@ -287,7 +283,7 @@ export default function App() {
 
   const handleLogin = (user: UserProfile, rolePermissions: RolePermissionMap) => {
     setCurrentUser(user);
-    setCustomRolePermissions({ ...defaultPermissionMap(), ...rolePermissions });
+    setCustomRolePermissions(rolePermissions);
     setLoginNotice('');
     setIsLoggedIn(true);
   };

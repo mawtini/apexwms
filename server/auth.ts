@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { ROLE_DEFINITIONS, UserRole, WmsPermission } from '../src/types/roles';
+import { ROLE_DEFINITIONS, RENAMED_ROLES, UserRole, WmsPermission } from '../src/types/roles';
 
 // ---------------------------------------------------------------------------
 // Passwords (scrypt, per-user random salt)
@@ -89,6 +89,27 @@ export function defaultRolePermissions(): RolePermissions {
   const out = {} as RolePermissions;
   (Object.keys(ROLE_DEFINITIONS) as UserRole[]).forEach((r) => (out[r] = [...ROLE_DEFINITIONS[r].permissions]));
   return out;
+}
+
+/**
+ * One-time rename of the old standard roles (Warehouse Manager -> Warehouse, Picker -> QA,
+ * Receiver -> Operation) in the role list and on every user. Users are changed in place.
+ */
+export function renameOldRoles(perms: RolePermissions, users: Array<{ role: UserRole }>): { perms: RolePermissions; renamedUsers: number } {
+  const next: RolePermissions = {};
+  for (const [name, list] of Object.entries(perms)) {
+    const newName = RENAMED_ROLES[name] ?? name;
+    if (!next[newName]) next[newName] = list; // keeps the original order
+  }
+  let renamedUsers = 0;
+  for (const u of users) {
+    const newName = RENAMED_ROLES[u.role];
+    if (newName) {
+      u.role = newName;
+      renamedUsers++;
+    }
+  }
+  return { perms: next, renamedUsers };
 }
 
 type Need = WmsPermission[] | 'any'; // 'any' = any signed-in user; array = needs at least one

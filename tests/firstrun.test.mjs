@@ -49,17 +49,17 @@ test('the last Admin cannot be deleted or demoted', async () => {
   const token = (await call('POST', '/api/auth/login', { email: 'boss@mayralab.test', password: 'NewPass12345' })).body.token;
   const me = (await call('GET', '/api/auth/me', undefined, token)).body.user;
   assert.equal((await call('DELETE', `/api/users/${me.id}`, undefined, token)).status, 400);
-  assert.equal((await call('PUT', `/api/users/${me.id}`, { role: 'Picker' }, token)).status, 400);
+  assert.equal((await call('PUT', `/api/users/${me.id}`, { role: 'QA' }, token)).status, 400);
 });
 
 test('role permissions are stored on the server and enforced', async () => {
   const token = (await call('POST', '/api/auth/login', { email: 'boss@mayralab.test', password: 'NewPass12345' })).body.token;
-  await call('POST', '/api/users', { name: 'Rita Receiver', email: 'rita@test', role: 'Receiver', password: 'Receiver123' }, token);
+  await call('POST', '/api/users', { name: 'Rita Receiver', email: 'rita@test', role: 'Operation', password: 'Receiver123' }, token);
   const rt = (await call('POST', '/api/auth/login', { email: 'rita@test', password: 'Receiver123' })).body.token;
   const body = { sku: 'X', batchNo: 'b', bestBeforeDate: '2030-01-01', locationId: 'A-01-01', quantity: 1 };
   assert.equal((await call('POST', '/api/inventory/receive', body, rt)).status, 404); // allowed (SKU simply does not exist)
   const perms = (await call('GET', '/api/role-permissions', undefined, token)).body;
-  perms.Receiver = perms.Receiver.filter((p) => p !== 'inbound:receive' && p !== 'inventory:write');
+  perms.Operation = perms.Operation.filter((p) => p !== 'inbound:receive' && p !== 'inventory:write');
   assert.equal((await call('PUT', '/api/role-permissions', perms, token)).status, 200);
   assert.equal((await call('POST', '/api/inventory/receive', body, rt)).status, 403); // now refused
 });

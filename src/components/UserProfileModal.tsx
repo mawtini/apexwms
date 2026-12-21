@@ -17,7 +17,7 @@ import {
   Check,
   AlertCircle
 } from 'lucide-react';
-import { UserProfile, UserRole, WmsPermission, ROLE_DEFINITIONS, AuditLogEntry, hasPermission } from '../types/roles';
+import { UserProfile, UserRole, WmsPermission, ROLE_DEFINITIONS, AuditLogEntry, hasPermission, roleColor } from '../types/roles';
 import { changeMyPassword } from '../services/api';
 
 interface UserProfileModalProps {
@@ -116,14 +116,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     }
   };
 
-  const roleBadgeStyle =
-    currentUser.role === 'Admin'
-      ? 'bg-rose-100 text-rose-800 border-rose-300'
-      : currentUser.role === 'Warehouse Manager'
-      ? 'bg-blue-100 text-blue-800 border-blue-300'
-      : currentUser.role === 'Picker'
-      ? 'bg-amber-100 text-amber-800 border-amber-300'
-      : 'bg-emerald-100 text-emerald-800 border-emerald-300';
+  const roleBadgeStyle = roleColor(currentUser.role).badge;
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">

@@ -68,9 +68,9 @@ test('users never expose password hashes', async () => {
 });
 test('roles are enforced on the server', async () => {
   // create a Picker and sign in as them
-  const created = await api('POST', '/api/users', { name: 'Pat Picker', email: 'pat@test.local', role: 'Picker', password: 'Picker12345' });
+  const created = await api('POST', '/api/users', { name: 'Pat Picker', email: 'pat@test.local', role: 'QA', password: 'Picker12345' });
   assert.equal(created.status, 200, JSON.stringify(created.body));
-  assert.equal((await api('POST', '/api/users', { name: 'x', email: 'weak@test.local', role: 'Picker', password: 'short' })).status, 400);
+  assert.equal((await api('POST', '/api/users', { name: 'x', email: 'weak@test.local', role: 'QA', password: 'short' })).status, 400);
   const pick = await api('POST', '/api/auth/login', { email: 'pat@test.local', password: 'Picker12345' }, '');
   assert.equal(pick.status, 200);
   const pt = pick.body.token;
@@ -278,7 +278,7 @@ test('route optimizer uses on-hand stock, only the remaining quantity, and repor
 // ------------------------------------------------------------------ negative stock (Admin tick)
 test('NEG allow-negative-stock is off by default and only an Admin can change it', async () => {
   assert.equal((await api('GET', '/api/settings')).body.allowNegativeStock, false);
-  const made = await api('POST', '/api/users', { name: 'Nina Picker', email: 'nina@test.local', role: 'Picker', password: 'Picker12345' });
+  const made = await api('POST', '/api/users', { name: 'Nina Picker', email: 'nina@test.local', role: 'QA', password: 'Picker12345' });
   assert.equal(made.status, 200, JSON.stringify(made.body));
   const pt = (await api('POST', '/api/auth/login', { email: 'nina@test.local', password: 'Picker12345' }, '')).body.token;
   assert.equal((await api('GET', '/api/settings', undefined, pt)).status, 200); // anyone signed in may read it
@@ -414,8 +414,8 @@ test('PRICE only an Admin can change SKU unit prices; lots keep their cost', asy
   const target = before.skus[0];
   const lotCostsBefore = before.batches.filter((b) => b.sku === target.sku).map((b) => [b.id, b.unitCost]);
 
-  // a Warehouse Manager (has inventory:write) is still refused
-  const mgr = await api('POST', '/api/users', { name: 'Mia Manager', email: 'mia@test.local', role: 'Warehouse Manager', password: 'Manager12345' });
+  // a Warehouse user (has inventory:write) is still refused
+  const mgr = await api('POST', '/api/users', { name: 'Mia Manager', email: 'mia@test.local', role: 'Warehouse', password: 'Manager12345' });
   assert.equal(mgr.status, 200, JSON.stringify(mgr.body));
   const mt = (await api('POST', '/api/auth/login', { email: 'mia@test.local', password: 'Manager12345' }, '')).body.token;
   assert.equal((await api('PUT', '/api/sku-pricing', { updates: [{ sku: target.sku, unitCost: 1 }] }, mt)).status, 403);
@@ -475,7 +475,7 @@ test('DELSKU only an Admin can delete a SKU, and not while it has stock or open 
   assert.equal((await api('POST', '/api/skus', { sku: code, name: 'Delete Me', category: 'Test' })).status, 200);
 
   const mt = (await api('POST', '/api/auth/login', { email: 'mia@test.local', password: 'Manager12345' }, '')).body.token;
-  assert.equal((await api('DELETE', `/api/skus/${code}`, undefined, mt)).status, 403, 'Warehouse Manager must be refused');
+  assert.equal((await api('DELETE', `/api/skus/${code}`, undefined, mt)).status, 403, 'Warehouse must be refused');
 
   // an open PO blocks it
   await api('PUT', '/api/sku-pricing', { updates: [{ sku: code, unitCost: 2 }] });
@@ -517,7 +517,7 @@ test('DELLOT only an Admin can delete a lot, and only once it is empty', async (
 
   // not an Admin -> refused
   const mt = (await api('POST', '/api/auth/login', { email: 'mia@test.local', password: 'Manager12345' }, '')).body.token;
-  assert.equal((await api('DELETE', `/api/batches/${encodeURIComponent(lot.id)}`, undefined, mt)).status, 403, 'Warehouse Manager must be refused');
+  assert.equal((await api('DELETE', `/api/batches/${encodeURIComponent(lot.id)}`, undefined, mt)).status, 403, 'Warehouse must be refused');
 
   // still holding stock -> refused, nothing changes
   const blocked = await api('DELETE', `/api/batches/${encodeURIComponent(lot.id)}`);

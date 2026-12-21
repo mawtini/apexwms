@@ -1200,7 +1200,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
 
   const handleOpenInbound = () => {
     if (!canReceiveInbound) {
-      setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks 'inbound:receive' permission. Only Receiver, Warehouse Manager, or Admin can receive inbound stock.`);
+      setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks 'inbound:receive' permission. Ask an Admin to grant it in the Role Permissions Matrix.`);
       return;
     }
     const currentSkuObj = skus.find((s) => s.sku === inboundSku) || skus[0];
@@ -1353,7 +1353,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
 
   const handleToggleQuarantine = async (batchNo: string) => {
     if (!canManageQuarantine) {
-      setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks 'quarantine:manage' permission. Only Warehouse Manager or Admin can alter batch quarantine status.`);
+      setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks 'quarantine:manage' permission. Ask an Admin to grant it in the Role Permissions Matrix.`);
       return;
     }
     setPermissionWarning(null);

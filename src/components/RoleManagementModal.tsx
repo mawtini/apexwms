@@ -30,7 +30,8 @@ import {
   WmsPermission,
   ROLE_DEFINITIONS,
   INITIAL_USERS,
-  hasPermission
+  hasPermission,
+  roleColor
 } from '../types/roles';
 
 interface RoleManagementModalProps {
@@ -97,11 +98,14 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<'switch' | 'matrix' | 'users'>('switch');
 
+  // All roles, in the order they were created (Admin first). Comes from the server's Role Permissions Matrix.
+  const roleNames: UserRole[] = Object.keys(customRolePermissions || ROLE_DEFINITIONS);
+
   // Create User state
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createEmail, setCreateEmail] = useState('');
-  const [createRole, setCreateRole] = useState<UserRole>('Warehouse Manager');
+  const [createRole, setCreateRole] = useState<UserRole>('');
   const [createDept, setCreateDept] = useState('Warehouse Floor Operations');
   const [createShift, setCreateShift] = useState('First Shift (07:00 - 15:30)');
   const [createBadge, setCreateBadge] = useState('');
@@ -112,7 +116,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [editRole, setEditRole] = useState<UserRole>('Warehouse Manager');
+  const [editRole, setEditRole] = useState<UserRole>('');
   const [editDept, setEditDept] = useState('');
   const [editShift, setEditShift] = useState('');
   const [editBadge, setEditBadge] = useState('');
@@ -135,7 +139,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
   const handleOpenCreateModal = () => {
     setCreateName('');
     setCreateEmail('');
-    setCreateRole('Warehouse Manager');
+    setCreateRole(roleNames.find((r) => r !== 'Admin') || 'Admin');
     setCreateDept('Warehouse Floor Operations');
     setCreateShift('First Shift (07:00 - 15:30)');
     setCreateBadge(`BDG-${Math.floor(1000 + Math.random() * 9000)}`);
@@ -422,15 +426,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     )}
 
                     <div className="flex items-center space-x-3">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm text-white ${
-                        user.role === 'Admin'
-                          ? 'bg-rose-600'
-                          : user.role === 'Warehouse Manager'
-                          ? 'bg-blue-600'
-                          : user.role === 'Picker'
-                          ? 'bg-amber-600'
-                          : 'bg-emerald-600'
-                      }`}>
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm text-white ${roleColor(user.role).avatar}`}>
                         {user.name.split(' ').map((n) => n[0]).join('')}
                       </div>
 
@@ -443,15 +439,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     <div className="space-y-1.5 pt-2 border-t border-slate-200 text-xs font-mono">
                       <div className="flex justify-between items-center">
                         <span className="text-slate-500">Assigned Role:</span>
-                        <span className={`px-2 py-0.5 rounded font-bold text-[11px] ${
-                          user.role === 'Admin'
-                            ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                            : user.role === 'Warehouse Manager'
-                            ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                            : user.role === 'Picker'
-                            ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                            : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                        }`}>
+                        <span className={`px-2 py-0.5 rounded font-bold text-[11px] ${roleColor(user.role).badge}`}>
                           {user.role}
                         </span>
                       </div>
@@ -537,20 +525,12 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                 <thead className="bg-slate-100 text-slate-700 uppercase border-b border-slate-200">
                   <tr>
                     <th className="py-3.5 px-4 font-bold">WMS Capability</th>
-                    {(['Admin', 'Warehouse Manager', 'Picker', 'Receiver'] as UserRole[]).map((r) => {
+                    {roleNames.map((r) => {
                       const rolesList = customRolePermissions ? customRolePermissions[r] || [] : ROLE_DEFINITIONS[r]?.permissions || [];
                       const count = rolesList.length;
                       return (
                         <th key={r} className="py-3.5 px-3 text-center">
-                          <div className={`font-extrabold text-xs ${
-                            r === 'Admin'
-                              ? 'text-rose-700'
-                              : r === 'Warehouse Manager'
-                              ? 'text-blue-700'
-                              : r === 'Picker'
-                              ? 'text-amber-700'
-                              : 'text-emerald-700'
-                          }`}>
+                          <div className={`font-extrabold text-xs ${roleColor(r).text}`}>
                             {r}
                           </div>
                           <div className="text-[10px] text-slate-500 font-sans font-normal lowercase mt-0.5">
@@ -574,7 +554,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                         <div className="text-[11px] text-slate-500 font-sans mt-0.5">{perm.description}</div>
                       </td>
 
-                      {(['Admin', 'Warehouse Manager', 'Picker', 'Receiver'] as UserRole[]).map((r) => {
+                      {roleNames.map((r) => {
                         const allowed = hasPermission(r, perm.key, customRolePermissions);
                         const isAdmin = currentUser.role === 'Admin';
 
@@ -676,15 +656,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     }`}
                   >
                     <div className="flex items-start space-x-3">
-                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm text-white shrink-0 shadow-xs ${
-                        user.role === 'Admin'
-                          ? 'bg-rose-600'
-                          : user.role === 'Warehouse Manager'
-                          ? 'bg-blue-600'
-                          : user.role === 'Picker'
-                          ? 'bg-amber-600'
-                          : 'bg-emerald-600'
-                      }`}>
+                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm text-white shrink-0 shadow-xs ${roleColor(user.role).avatar}`}>
                         {user.name.split(' ').map((n) => n[0]).join('')}
                       </div>
 
@@ -717,10 +689,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                           onChange={(e) => onUpdateUserRole(user.id, e.target.value as UserRole)}
                           className="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold font-mono text-slate-900 focus:outline-none focus:border-blue-500 cursor-pointer"
                         >
-                          <option value="Admin">Admin</option>
-                          <option value="Warehouse Manager">Warehouse Manager</option>
-                          <option value="Picker">Picker</option>
-                          <option value="Receiver">Receiver</option>
+                          {roleNames.map((r) => (
+                            <option key={r} value={r}>{r}</option>
+                          ))}
                         </select>
                       </div>
 
@@ -823,10 +794,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     onChange={(e) => setCreateRole(e.target.value as UserRole)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-purple-600"
                   >
-                    <option value="Admin">Admin</option>
-                    <option value="Warehouse Manager">Warehouse Manager</option>
-                    <option value="Picker">Picker</option>
-                    <option value="Receiver">Receiver</option>
+                    {roleNames.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -953,10 +923,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     onChange={(e) => setEditRole(e.target.value as UserRole)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-blue-600"
                   >
-                    <option value="Admin">Admin</option>
-                    <option value="Warehouse Manager">Warehouse Manager</option>
-                    <option value="Picker">Picker</option>
-                    <option value="Receiver">Receiver</option>
+                    {roleNames.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
                   </select>
                 </div>
 

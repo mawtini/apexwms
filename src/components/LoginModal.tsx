@@ -218,7 +218,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onLogin, prefill
                 }}
                 className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 border border-amber-200/70 rounded-lg text-left transition-colors cursor-pointer"
               >
-                <div className="text-[11px] font-bold text-amber-900 truncate">Dave Miller (Picker)</div>
+                <div className="text-[11px] font-bold text-amber-900 truncate">Dave Miller (QA)</div>
                 <div className="text-[9px] text-amber-700/80 font-mono">d.miller@apexwms.io</div>
               </button>
             </div>
@@ -232,7 +232,7 @@ export const LoginModal: React.FC<LoginModalProps> = ({ isOpen, onLogin, prefill
                 }}
                 className="w-full px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200/70 rounded-lg text-left transition-colors cursor-pointer"
               >
-                <div className="text-[11px] font-bold text-emerald-900 truncate">Elena Rostova (Receiver)</div>
+                <div className="text-[11px] font-bold text-emerald-900 truncate">Elena Rostova (Operation)</div>
                 <div className="text-[9px] text-emerald-700/80 font-mono">e.rostova@apexwms.io • Demo12345!</div>
               </button>
             </div>

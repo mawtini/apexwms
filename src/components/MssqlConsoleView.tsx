@@ -671,10 +671,12 @@ export const MssqlConsoleView: React.FC<MssqlConsoleViewProps> = ({
                   className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-xs text-slate-800 focus:outline-none focus:border-purple-500"
                 >
                   <option value="ALL">All User Roles</option>
-                  <option value="Admin">Admin Only</option>
-                  <option value="Warehouse Manager">Warehouse Manager</option>
-                  <option value="Picker">Picker</option>
-                  <option value="Receiver">Receiver</option>
+                  {/* Roles found in the log (old entries keep the role name they had at the time) */}
+                  {Array.from(new Set(auditLogs.map((l) => l.userRole).filter(Boolean)))
+                    .sort((a, b) => (a === 'Admin' ? -1 : b === 'Admin' ? 1 : a.localeCompare(b)))
+                    .map((r) => (
+                      <option key={r} value={r}>{r === 'Admin' ? 'Admin Only' : r}</option>
+                    ))}
                 </select>
               </div>
             </div>

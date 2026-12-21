@@ -29,7 +29,7 @@ import {
   ExternalLink,
   Bot
 } from 'lucide-react';
-import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
+import { UserProfile, UserRole, WmsPermission, hasPermission, roleColor } from '../types/roles';
 import { pingMssqlBackend, toggleSimulateMssqlOffline, MssqlPingStatus } from '../services/api';
 import { TAB_THEME, WmsTab } from '../config/tabTheme';
 
@@ -212,15 +212,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {currentUser.name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
                   </div>
                   <span className="font-bold text-slate-800 hidden md:inline">{currentUser.name}</span>
-                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-extrabold ${
-                    currentUser.role === 'Admin'
-                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                      : currentUser.role === 'Warehouse Manager'
-                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                      : currentUser.role === 'Picker'
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  }`}>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-extrabold ${roleColor(currentUser.role).badge}`}>
                     {currentUser.role}
                   </span>
                   <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${showUserDropdown ? 'rotate-180' : ''}`} />

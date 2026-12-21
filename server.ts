@@ -17,7 +17,7 @@ import {
   INITIAL_FACILITIES,
   INITIAL_ZONES
 } from './src/data/initialData';
-import { INITIAL_USERS, UserProfile, UserRole, WmsPermission } from './src/types/roles';
+import { INITIAL_USERS, UserProfile, UserRole, WmsPermission, ADMIN_ROLE, ROLE_DEFINITIONS } from './src/types/roles';
 import { calculateOptimizedPickRoute } from './src/utils/routeOptimizer';
 import { Batch, PickOrder, StockMovement, ProductSKU, Location, AuditLogEntry, PurchaseOrder, CustomerProfile, WarehouseFacility, StorageZone } from './src/types/wms';
 import { Persistence, MemoryStore, SqlServerStore, connectWithRetry, sqlConfigFromEnv, Store } from './server/store';
@@ -34,6 +34,7 @@ import {
   requiredPermissions,
   isAllowed,
   defaultRolePermissions,
+  renameOldRoles,
   RolePermissions
 } from './server/auth';
 import {
@@ -216,7 +217,10 @@ async function reloadFromDb() {
   const dc = await persistence.getMeta('deletedCategories');
   deletedCategoriesState = dc ? JSON.parse(dc) : [];
   const rp = await persistence.getMeta('rolePermissions');
-  rolePermsState = rp ? { ...defaultRolePermissions(), ...JSON.parse(rp) } : defaultRolePermissions();
+  // The saved list is the full list of roles (an Admin can add and delete roles), so it is not merged
+  // with the standard roles. Admin always exists.
+  rolePermsState = rp ? JSON.parse(rp) : defaultRolePermissions();
+  if (!rolePermsState[ADMIN_ROLE]) rolePermsState = { [ADMIN_ROLE]: [...ROLE_DEFINITIONS[ADMIN_ROLE].permissions], ...rolePermsState };
   const an = await persistence.getMeta('allowNegativeStock');
   allowNegativeStock = an ? JSON.parse(an) === true : false;
   const ak = await persistence.getMeta('agentApiKey');
@@ -275,9 +279,20 @@ async function initialize() {
   persistence = new Persistence(store);
   await reloadFromDb();
 
+  // One-time rename of the standard roles (2026-12): Warehouse Manager -> Warehouse, Picker -> QA,
+  // Receiver -> Operation. Done once only (flag "rolesRenamed"), so a role an Admin later creates
+  // with an old name is never touched.
+  const meta: Record<string, string> = {};
+  if (!(await persistence.getMeta('rolesRenamed'))) {
+    const renamed = renameOldRoles(rolePermsState, usersState);
+    rolePermsState = renamed.perms;
+    const renamedUsers = renamed.renamedUsers;
+    meta.rolesRenamed = '1';
+    if (renamedUsers > 0) console.log(`[WMS] Renamed roles (Warehouse Manager -> Warehouse, Picker -> QA, Receiver -> Operation) for ${renamedUsers} user(s).`);
+  }
+
   // Secret used to sign login tokens: from .env, otherwise generated once and kept in the database.
   authSecret = process.env.AUTH_SECRET || (await persistence.getMeta('authSecret')) || '';
-  const meta: Record<string, string> = {};
   if (!authSecret) {
     authSecret = crypto.randomBytes(48).toString('base64url');
     meta.authSecret = authSecret;
@@ -566,7 +581,7 @@ app.post('/api/auth/login', (req, res) => {
       timestamp: nowStamp(),
       userId: user?.id || 'UNKNOWN',
       userName: user?.name || ident,
-      userRole: user?.role || 'Picker',
+      userRole: user?.role || '',
       actionCategory: 'SYSTEM',
       actionType: 'LOGIN_FAILED',
       targetEntity: ident,
@@ -670,7 +685,7 @@ app.put('/api/role-permissions', (req, res) => {
     'inventory:read', 'inventory:write', 'inbound:receive', 'traceability:view', 'quarantine:manage',
     'orders:view', 'orders:pick', 'orders:manage', 'mssql:console', 'settings:manage'
   ];
-  const roles: UserRole[] = ['Admin', 'Warehouse Manager', 'Picker', 'Receiver'];
+  const roles: UserRole[] = Object.keys(rolePermsState);
   const next = {} as RolePermissions;
   for (const r of roles) {
     const list = incoming?.[r];
@@ -1405,7 +1420,7 @@ app.post('/api/inventory/outbound', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-OPERATOR-101',
     userName: opName,
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'STOCK_OUT_DISPATCH',
     targetEntity: `${sku} / ${targetBatch.batchNo}`,
@@ -1539,7 +1554,7 @@ app.post('/api/inventory/adjust', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-AUDITOR-202',
     userName: operator || 'Stock Take Auditor',
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'STOCK_ADJUSTED',
     targetEntity: sku,
@@ -1713,7 +1728,7 @@ app.post('/api/inventory/import-skus', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-CSV-IMP',
     userName: operator || 'System Admin',
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'SKU_CREATED',
     targetEntity: 'SKU Catalog CSV Bulk Import',
@@ -1831,7 +1846,7 @@ app.post('/api/inventory/import-batches', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-CSV-IMP',
     userName: operator || 'System Admin',
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'INBOUND_RECEIVED',
     targetEntity: 'Batch Lots CSV Bulk Import',
@@ -2645,7 +2660,7 @@ app.post('/api/purchase-orders', (req, res) => {
     totalCost: finalQty * finalCost,
     expectedDeliveryDate: expectedDeliveryDate || new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0],
     status: 'ISSUED',
-    generatedBy: generatedBy || 'Warehouse Manager',
+    generatedBy: generatedBy || 'Warehouse',
     destinationLocationId: SHOW_BIN_LOCATIONS ? destinationLocationId || matchedBatch?.locationId || 'A-01-01' : UNASSIGNED_BIN_ID,
     notes: notes || `Auto-PO generated for SKU ${sku} due to low stock / reorder threshold reached.`
   };
@@ -2657,7 +2672,7 @@ app.post('/api/purchase-orders', (req, res) => {
     id: `AUD-${uid()}`,
     timestamp: timestampStr,
     userId: 'USR-ADMIN-101',
-    userName: generatedBy || 'Warehouse Manager',
+    userName: generatedBy || 'Warehouse',
     userRole: 'Admin',
     actionCategory: 'INBOUND',
     actionType: 'PURCHASE_ORDER_GENERATED',
@@ -2688,7 +2703,7 @@ app.delete('/api/purchase-orders/:id', (req, res) => {
     id: `AUD-${uid()}`,
     timestamp: timestampStr,
     userId: 'USR-ADMIN-101',
-    userName: 'Warehouse Manager',
+    userName: 'Warehouse',
     userRole: 'Admin',
     actionCategory: 'INBOUND',
     actionType: 'PURCHASE_ORDER_DELETED',
@@ -2711,7 +2726,7 @@ app.delete('/api/stock-movements', (req, res) => {
     id: `AUD-${uid()}`,
     timestamp: timestampStr,
     userId: 'USR-ADMIN-101',
-    userName: 'Warehouse Manager',
+    userName: 'Warehouse',
     userRole: 'Admin',
     actionCategory: 'INVENTORY',
     actionType: 'STOCK_MOVEMENTS_CLEARED',
@@ -2728,6 +2743,11 @@ app.delete('/api/stock-movements', (req, res) => {
 // USER PROFILE MANAGEMENT API ROUTES
 // ==========================================
 
+/** Is this one of the roles in the Role Permissions Matrix? */
+function roleExists(role: unknown): boolean {
+  return typeof role === 'string' && Object.prototype.hasOwnProperty.call(rolePermsState, role);
+}
+
 // GET /api/users - Fetch all team member profiles (never includes password data)
 app.get('/api/users', (req, res) => {
   res.json(usersState.map(publicUser));
@@ -2740,7 +2760,7 @@ app.post('/api/users', (req, res) => {
   if (!name || !name.trim() || !email || !email.trim() || !role) {
     return res.status(400).json({ error: 'Name, email, and role are required fields.' });
   }
-  if (!['Admin', 'Warehouse Manager', 'Picker', 'Receiver'].includes(role)) {
+  if (!roleExists(role)) {
     return res.status(400).json({ error: `Unknown role '${role}'.` });
   }
   const problem = passwordProblem(password);
@@ -2795,7 +2815,7 @@ app.put('/api/users/:id', (req, res) => {
     if (role !== undefined && role !== caller.role) return res.status(403).json({ error: 'Only an administrator can change a role.' });
     if (password) return res.status(403).json({ error: 'Use "Change password" to change your own password.' });
   }
-  if (role !== undefined && !['Admin', 'Warehouse Manager', 'Picker', 'Receiver'].includes(role)) {
+  if (role !== undefined && !roleExists(role)) {
     return res.status(400).json({ error: `Unknown role '${role}'.` });
   }
   if (password !== undefined && password !== '') {
@@ -3002,7 +3022,7 @@ app.post('/api/matrix/sync', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-ADMIN-101',
     userName: 'System Admin',
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'MATRIX_SYNCED',
     targetEntity: 'Catcher Gourmet Internal Sheet Balance Matrix',
@@ -3962,11 +3982,11 @@ function getAgentContext(): AgentContext {
   };
 }
 
-// GET /api/agent/key - View active AI Agent API key (Admin / Warehouse Manager)
+// GET /api/agent/key - View active AI Agent API key (Admin / Warehouse)
 app.get('/api/agent/key', (req, res) => {
   const me = (req as any).user as StoredUser;
-  if (me.role !== 'Admin' && me.role !== 'Warehouse Manager') {
-    return res.status(403).json({ error: 'Only Admin and Warehouse Manager can access AI Agent API credentials.' });
+  if (me.role !== 'Admin' && me.role !== 'Warehouse') {
+    return res.status(403).json({ error: 'Only Admin and Warehouse can access AI Agent API credentials.' });
   }
   const host = req.get('host') || 'localhost:3000';
   const protocol = req.protocol || 'http';
