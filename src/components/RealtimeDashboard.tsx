@@ -23,12 +23,12 @@ import {
   Truck,
   Settings
 } from 'lucide-react';
-import { ProductSKU, Batch, Location, StockMovement, ZoneType, PurchaseOrder, StorageZone } from '../types/wms';
+import { ProductSKU, Batch, Location, StockMovement, ZoneType, PurchaseOrder, StorageZone, WarehouseFacility } from '../types/wms';
 import { UserProfile } from '../types/roles';
 import { fetchPurchaseOrders, createPurchaseOrder } from '../services/api';
 import { INITIAL_ZONES } from '../data/initialData';
 import { ZoneExpiryHeatmap } from './ZoneExpiryHeatmap';
-import { SHOW_BIN_LOCATIONS } from '../config/binLocations'; 
+import { SHOW_BIN_LOCATIONS, SHOW_STORAGE_ZONES } from '../config/binLocations'; 
 
 interface RealtimeDashboardProps {
   skus: ProductSKU[];
@@ -49,6 +49,7 @@ interface RealtimeDashboardProps {
   enableSafetyReorder?: boolean;
   onToggleSafetyReorder?: (enabled: boolean) => void;
   onNavigateToFacilityLayout?: () => void;
+  facilities?: WarehouseFacility[];
 }
 
 export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
@@ -56,6 +57,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
   batches,
   locations,
   zones,
+  facilities = [],
   stockMovements,
   currentUser,
   onRefresh,
@@ -178,12 +180,20 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
   }, [batches, skus, skuStockMap]);
 
   // 3. STOCK BY LOCATION & ZONE BREAKDOWN
-  const activeZonesList = useMemo(() => {
+  // While storage zones are switched off, the panels group stock by facility (each lot's facilityId).
+  const byFacility = !SHOW_STORAGE_ZONES;
+  const activeZonesList = useMemo((): Array<Partial<StorageZone> & { code: string }> => {
+    if (byFacility) {
+      return facilities.map((f) => ({ code: f.id, title: f.name }));
+    }
     if (zones && Array.isArray(zones)) {
       return zones;
     }
     return INITIAL_ZONES;
-  }, [zones]);
+  }, [zones, facilities, byFacility]);
+  const groupOfBatch = (b: Batch): string | undefined =>
+    byFacility ? b.facilityId : locations.find((l) => l.id === b.locationId)?.zone;
+  const totalUnitsAll = batches.reduce((sum, b) => sum + (b.quantityOnHand || 0), 0);
 
   useEffect(() => {
     if (selectedZone !== 'ALL' && !activeZonesList.some((z) => z.code === selectedZone)) {
@@ -220,8 +230,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
     });
 
     batches.forEach((b) => {
-      const loc = locations.find((l) => l.id === b.locationId);
-      const zoneKey = loc?.zone;
+      const zoneKey = groupOfBatch(b);
       if (zoneKey && map.has(zoneKey)) {
         const existing = map.get(zoneKey)!;
         existing.totalUnits += b.quantityOnHand || 0;
@@ -233,9 +242,12 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
     return Array.from(map.entries()).map(([zone, data]) => ({
       zone,
       ...data,
-      utilizationPct: Math.min(100, Math.round((data.totalUnits / Math.max(1, data.capacityLimit)) * 100))
+      // Facilities have no capacity: show their share of all stock instead.
+      utilizationPct: byFacility
+        ? Math.round((data.totalUnits / Math.max(1, totalUnitsAll)) * 100)
+        : Math.min(100, Math.round((data.totalUnits / Math.max(1, data.capacityLimit)) * 100))
     }));
-  }, [activeZonesList, batches, locations]);
+  }, [activeZonesList, batches, locations, byFacility, totalUnitsAll]);
 
   // Bin Level Stock Location Aggregation
   const locationBinMetrics = useMemo(() => {
@@ -357,10 +369,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
       })
       .filter((b) => {
         if (selectedAgingBucket !== 'ALL' && b.bucket !== selectedAgingBucket) return false;
-        if (selectedZone !== 'ALL') {
-          const loc = locations.find((l) => l.id === b.locationId);
-          if (loc?.zone !== selectedZone) return false;
-        }
+        if (selectedZone !== 'ALL' && groupOfBatch(b) !== selectedZone) return false;
         if (searchQuery.trim() !== '') {
           const q = searchQuery.toLowerCase();
           return (
@@ -436,7 +445,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
               Real-Time Inventory Operations Dashboard
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
-              Live automated tracking of total stock counts, warehouse zone capacities, low-stock reorder thresholds, and FEFO aging inventory matrix.
+              Live automated tracking of total stock counts, {byFacility ? 'stock per facility' : 'warehouse zone capacities'}, low-stock reorder thresholds, and FEFO aging inventory matrix.
             </p>
           </div>
 
@@ -590,6 +599,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
         batches={batches}
         locations={locations}
         zones={zones}
+        facilities={facilities}
         skus={skus}
         onSelectZone={(zoneCode) => setSelectedZone(zoneCode)}
       />
@@ -600,10 +610,10 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
           <div>
             <div className="flex items-center space-x-2 text-blue-600 font-bold text-xs uppercase tracking-wider mb-1">
               <MapPin className="w-4 h-4" />
-              <span>Stock by Location & Warehouse Zone Capacities</span>
+              <span>{byFacility ? 'Stock by Facility' : 'Stock by Location & Warehouse Zone Capacities'}</span>
             </div>
             <h2 className="text-xl font-black text-slate-900">
-              Warehouse Storage Distribution Matrix
+              {byFacility ? 'Facility Stock Distribution' : 'Warehouse Storage Distribution Matrix'}
             </h2>
           </div>
 
@@ -616,7 +626,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
                 onChange={(e) => setSelectedZone(e.target.value)}
                 className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-1.5 text-xs text-slate-800 font-semibold focus:outline-none focus:border-blue-500 cursor-pointer"
               >
-                <option value="ALL">All Storage Zones ({activeZonesList.length})</option>
+                <option value="ALL">{byFacility ? 'All Facilities' : 'All Storage Zones'} ({activeZonesList.length})</option>
                 {activeZonesList.map((z) => (
                   <option key={z.code} value={z.code}>
                     {z.icon ? `${z.icon} ` : ''}{z.title || z.code}
@@ -630,10 +640,10 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
                 type="button"
                 onClick={onNavigateToFacilityLayout}
                 className="px-3 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-xl font-bold text-xs transition-all cursor-pointer flex items-center space-x-1.5 shadow-2xs"
-                title="Configure Facility Storage Zones, Temperature Ranges & Bin Capacities"
+                title={byFacility ? 'Add or edit facilities' : 'Configure Facility Storage Zones, Temperature Ranges & Bin Capacities'}
               >
                 <Settings className="w-3.5 h-3.5" />
-                <span>Edit Zones & Capacities</span>
+                <span>{byFacility ? 'Manage Facilities' : 'Edit Zones & Capacities'}</span>
               </button>
             )}
           </div>
@@ -654,22 +664,22 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
               <div className="flex justify-between items-start mb-2">
                 <span className="font-bold text-xs text-slate-900">{z.zoneName}</span>
                 <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                  z.utilizationPct > 85 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-slate-200 text-slate-800'
+                  !byFacility && z.utilizationPct > 85 ? 'bg-rose-100 text-rose-800 border border-rose-300' : 'bg-slate-200 text-slate-800'
                 }`}>
-                  {z.utilizationPct}% Occupied
+                  {z.utilizationPct}% {byFacility ? 'of stock' : 'Occupied'}
                 </span>
               </div>
 
               <div className="flex justify-between items-baseline text-xs mb-1">
                 <span className="font-mono font-bold text-slate-800">{z.totalUnits.toLocaleString()} units</span>
-                <span className="text-[11px] text-slate-500">Cap: {z.capacityLimit.toLocaleString()}</span>
+                {!byFacility && <span className="text-[11px] text-slate-500">Cap: {z.capacityLimit.toLocaleString()}</span>}
               </div>
 
               {/* Occupancy Progress bar */}
               <div className="w-full bg-slate-200 h-2.5 rounded-full overflow-hidden mb-2">
                 <div
                   className={`h-full rounded-full transition-all duration-500 ${
-                    z.utilizationPct > 85 ? 'bg-rose-500' : z.utilizationPct > 70 ? 'bg-amber-500' : 'bg-emerald-500'
+                    byFacility ? 'bg-blue-500' : z.utilizationPct > 85 ? 'bg-rose-500' : z.utilizationPct > 70 ? 'bg-amber-500' : 'bg-emerald-500'
                   }`}
                   style={{ width: `${Math.max(5, z.utilizationPct)}%` }}
                 />
@@ -999,7 +1009,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
                 <tr>
                   <th className="py-2.5 px-4">Batch No / SKU</th>
                   <th className="py-2.5 px-4">Item Description</th>
-                  <th className="py-2.5 px-4">Bin Location</th>
+                  <th className="py-2.5 px-4">{SHOW_BIN_LOCATIONS ? 'Bin Location' : 'Facility'}</th>
                   <th className="py-2.5 px-4 text-center">Age in WH (Days)</th>
                   <th className="py-2.5 px-4">Best Before Date (BBD)</th>
                   <th className="py-2.5 px-4 text-right">Quantity On-Hand</th>
@@ -1020,7 +1030,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
                     </td>
 
                     <td className="py-2.5 px-4 font-mono font-bold text-slate-800">
-                      {b.locationId}
+                      {SHOW_BIN_LOCATIONS ? b.locationId : (facilities.find((f) => f.id === b.facilityId)?.name || '-')}
                     </td>
 
                     <td className="py-2.5 px-4 text-center font-mono font-bold">
@@ -1103,8 +1113,12 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
                     <span className="font-bold text-slate-900">{mov.batchNo}</span>
                     <span className="text-slate-400">•</span>
                     <span className="text-blue-700 font-semibold">{mov.sku}</span>
-                    <span className="text-slate-400">•</span>
-                    <span className="text-slate-600">{mov.locationId}</span>
+                    {SHOW_BIN_LOCATIONS && (
+                      <>
+                        <span className="text-slate-400">•</span>
+                        <span className="text-slate-600">{mov.locationId}</span>
+                      </>
+                    )}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
                     Operator: <strong className="text-slate-700">{mov.performedBy}</strong> {mov.reason && `— "${mov.reason}"`}

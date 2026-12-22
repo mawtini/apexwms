@@ -1748,6 +1748,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
           enableSafetyReorder={enableSafetyReorder}
           onToggleSafetyReorder={onToggleSafetyReorder}
           onNavigateToFacilityLayout={() => setActiveViewMode('facilities')}
+          facilities={facilities}
         />
       )}
 

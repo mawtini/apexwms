@@ -19,8 +19,9 @@ import {
   X,
   ExternalLink
 } from 'lucide-react';
-import { Batch, Location, StorageZone, ProductSKU } from '../types/wms';
+import { Batch, Location, StorageZone, ProductSKU, WarehouseFacility } from '../types/wms';
 import { INITIAL_ZONES } from '../data/initialData';
+import { SHOW_STORAGE_ZONES } from '../config/binLocations';
 
 export interface ZoneExpiryHeatmapProps {
   batches: Batch[];
@@ -29,6 +30,8 @@ export interface ZoneExpiryHeatmapProps {
   skus?: ProductSKU[];
   onSelectZone?: (zoneCode: string) => void;
   onQuarantineBatch?: (batchId: string) => void;
+  /** While storage zones are switched off, the tiles are the facilities (each lot's facilityId). */
+  facilities?: WarehouseFacility[];
 }
 
 export type HeatmapMetricMode = 'VALUE_AT_RISK' | 'BATCH_COUNT' | 'UNITS_AT_RISK' | 'EARLIEST_DAYS';
@@ -69,8 +72,12 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
   zones = INITIAL_ZONES,
   skus = [],
   onSelectZone,
-  onQuarantineBatch
+  onQuarantineBatch,
+  facilities = []
 }) => {
+  // Group the heatmap by facility instead of by storage zone (zones are not used).
+  const byFacility = !SHOW_STORAGE_ZONES;
+  const groupWord = byFacility ? 'Facility' : 'Zone';
   const [metricMode, setMetricMode] = useState<HeatmapMetricMode>('VALUE_AT_RISK');
   const [horizonFilter, setHorizonFilter] = useState<ExpiryHorizonFilter>('ALL');
   const [selectedZoneCode, setSelectedZoneCode] = useState<string | null>(null);
@@ -87,15 +94,19 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
 
   // Compile zone analytics and heatmap grid data
   const zoneAnalytics = useMemo(() => {
-    const activeZones = zones && zones.length > 0 ? zones : INITIAL_ZONES;
+    const activeZones: Array<Partial<StorageZone> & { code: string }> = byFacility
+      ? facilities.map((f) => ({ code: f.id, title: f.name, aisle: f.code, temperatureRange: f.address || f.code, icon: '🏭' }))
+      : zones && zones.length > 0 ? zones : INITIAL_ZONES;
 
     const data: ZoneExpiryData[] = activeZones.map((z) => {
-      // Find all locations belonging to this zone
-      const zoneLocations = locations.filter((loc) => loc.zone === z.code);
+      // Find all locations belonging to this zone (none when grouping by facility)
+      const zoneLocations = byFacility ? [] : locations.filter((loc) => loc.zone === z.code);
       const zoneLocIds = new Set(zoneLocations.map((loc) => loc.id));
 
-      // Find all batches stored in these locations
-      const zoneBatches = batches.filter((b) => zoneLocIds.has(b.locationId));
+      // Find all batches stored in this zone, or in this facility
+      const zoneBatches = byFacility
+        ? batches.filter((b) => b.facilityId === z.code)
+        : batches.filter((b) => zoneLocIds.has(b.locationId));
 
       const criticalBatches: Batch[] = [];
       const warningBatches: Batch[] = [];
@@ -206,7 +217,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
     });
 
     return data;
-  }, [zones, locations, batches]);
+  }, [zones, locations, batches, facilities, byFacility]);
 
   // Overall Warehouse Stock Loss Metrics
   const summaryMetrics = useMemo(() => {
@@ -328,7 +339,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
   // Export Zone Expiry CSV
   const handleExportZoneCsv = (zone: ZoneExpiryData) => {
     const rows = [
-      ['Zone Code', 'Zone Title', 'Batch No', 'SKU', 'Item Name', 'Location', 'Best Before Date', 'Days Remaining', 'Qty On Hand', 'Unit Cost', 'Value At Risk ($)', 'Status']
+      [`${groupWord} Code`, `${groupWord} Title`, 'Batch No', 'SKU', 'Item Name', 'Location', 'Best Before Date', 'Days Remaining', 'Qty On Hand', 'Unit Cost', 'Value At Risk ($)', 'Status']
     ];
 
     const allBatches = [
@@ -381,10 +392,10 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
             <span>Thermal Expiry Risk Heatmap • FEFO Prioritization</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight flex items-center space-x-2">
-            <span>Warehouse Zone Batch Expiry Heatmap</span>
+            <span>{byFacility ? 'Batch Expiry Heatmap by Facility' : 'Warehouse Zone Batch Expiry Heatmap'}</span>
           </h2>
           <p className="text-xs text-slate-500 mt-1 max-w-2xl">
-            Real-time thermographic loss distribution across warehouse bays. Identifies inventory hotspots nearing shelf-life expiration to prevent write-offs and enforce First-Expired, First-Out (FEFO) order allocations.
+            {byFacility ? 'Expiry risk of the stock in each facility.' : 'Real-time thermographic loss distribution across warehouse bays.'} Identifies inventory hotspots nearing shelf-life expiration to prevent write-offs and enforce First-Expired, First-Out (FEFO) order allocations.
           </p>
         </div>
 
@@ -414,7 +425,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                   ? 'bg-rose-600 text-white shadow-xs'
                   : 'text-slate-700 hover:text-slate-900 hover:bg-slate-200/60'
               }`}
-              title="Show number of expiring batch lots per zone"
+              title={`Show number of expiring batch lots per ${groupWord.toLowerCase()}`}
             >
               <Boxes className="w-3.5 h-3.5" />
               <span>At-Risk Lots</span>
@@ -523,7 +534,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
           </div>
           <div className="my-1.5">
             <div className="text-lg sm:text-xl font-black text-blue-950 truncate">
-              {summaryMetrics.highestRiskZone ? summaryMetrics.highestRiskZone.zoneTitle : 'All Zones Clear'}
+              {summaryMetrics.highestRiskZone ? summaryMetrics.highestRiskZone.zoneTitle : (byFacility ? 'All Facilities Clear' : 'All Zones Clear')}
             </div>
           </div>
           <div className="text-[11px] text-blue-800 font-semibold font-mono">
@@ -631,11 +642,13 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                   </span>
                 </div>
 
-                {/* Temperature Condition Pill */}
+                {/* Temperature Condition Pill (zones only) */}
+                {!byFacility && (
                 <div className="flex items-center space-x-1.5 text-[11px] text-slate-600 mb-3 bg-white/60 px-2.5 py-1 rounded-lg border border-slate-200/60 font-mono">
                   <Thermometer className="w-3.5 h-3.5 text-blue-600 flex-shrink-0" />
                   <span className="truncate">{zone.temperatureRange}</span>
                 </div>
+                )}
 
                 {/* Primary Metric Number Display */}
                 <div className="p-3 bg-white/90 rounded-xl border border-slate-200/90 shadow-2xs mb-3">
@@ -679,7 +692,8 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                   </div>
                 </div>
 
-                {/* Physical Bin Micro-Grid Preview */}
+                {/* Physical Bin Micro-Grid Preview (zones only) */}
+                {!byFacility && (
                 <div className="space-y-1">
                   <div className="text-[10px] font-mono text-slate-500 font-semibold">
                     Storage Bins Heatmap ({zone.binBreakdown.length} bins)
@@ -702,6 +716,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                     })}
                   </div>
                 </div>
+                )}
               </div>
 
               {/* Bottom Card Footer: Click to inspect */}
@@ -739,7 +754,9 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 font-mono mt-0.5">
-                  Aisle: <strong>{inspectedZone.aisle}</strong> • Temperature: <strong>{inspectedZone.temperatureRange}</strong> • At-Risk Value: <strong className="text-rose-700">${inspectedZone.valueAtRisk30d.toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong>
+                  {byFacility
+                    ? <>Facility code: <strong>{inspectedZone.aisle}</strong></>
+                    : <>Aisle: <strong>{inspectedZone.aisle}</strong> • Temperature: <strong>{inspectedZone.temperatureRange}</strong></>} • At-Risk Value: <strong className="text-rose-700">${inspectedZone.valueAtRisk30d.toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong>
                 </p>
               </div>
             </div>
@@ -751,7 +768,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                 title="Export zone batch audit to CSV"
               >
                 <Download className="w-3.5 h-3.5 text-amber-400" />
-                <span>Export Zone CSV</span>
+                <span>Export {groupWord} CSV</span>
               </button>
 
               <button
@@ -770,7 +787,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
               <Search className="w-4 h-4 absolute left-3 top-2.5 text-slate-400" />
               <input
                 type="text"
-                placeholder="Search by SKU, Batch Lot #, Description, Bin..."
+                placeholder={byFacility ? 'Search by SKU, Batch Lot #, Description...' : 'Search by SKU, Batch Lot #, Description, Bin...'}
                 value={searchLotQuery}
                 onChange={(e) => setSearchLotQuery(e.target.value)}
                 className="w-full pl-9 pr-4 py-2 bg-white border border-slate-300 rounded-xl text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-blue-500 font-medium"
@@ -778,7 +795,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
             </div>
 
             <div className="flex items-center space-x-2 text-xs font-mono text-slate-600">
-              <span className="font-bold text-slate-900">{inspectedZoneBatches.length}</span> batches located in {inspectedZone.zoneCode}
+              <span className="font-bold text-slate-900">{inspectedZoneBatches.length}</span> batches located in {byFacility ? inspectedZone.zoneTitle : inspectedZone.zoneCode}
             </div>
           </div>
 
@@ -790,7 +807,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                   <tr>
                     <th className="py-2.5 px-4">Batch Lot No</th>
                     <th className="py-2.5 px-4">SKU & Item Name</th>
-                    <th className="py-2.5 px-4">Bin Location</th>
+                    {!byFacility && <th className="py-2.5 px-4">Bin Location</th>}
                     <th className="py-2.5 px-4">Best Before Date</th>
                     <th className="py-2.5 px-4 text-center">Days to Expiry</th>
                     <th className="py-2.5 px-4 text-right">Units on Hand</th>
@@ -801,7 +818,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                 <tbody className="divide-y divide-slate-100 font-sans">
                   {inspectedZoneBatches.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="text-center py-8 text-slate-400 italic">
+                      <td colSpan={byFacility ? 7 : 8} className="text-center py-8 text-slate-400 italic">
                         No batch lots found matching criteria in this zone.
                       </td>
                     </tr>
@@ -863,11 +880,13 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
                             <div className="text-[11px] text-blue-700 font-mono">{batch.sku}</div>
                           </td>
 
+                          {!byFacility && (
                           <td className="py-2.5 px-4 font-mono font-bold text-slate-800">
                             <span className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-blue-700">
                               {batch.locationId}
                             </span>
                           </td>
+                          )}
 
                           <td className="py-2.5 px-4 font-mono font-semibold text-slate-900">
                             {batch.bestBeforeDate}
@@ -917,7 +936,7 @@ export const ZoneExpiryHeatmap: React.FC<ZoneExpiryHeatmapProps> = ({
               <span>FEFO picks must prioritize lots with shortest remaining shelf-life to avoid warehouse shrink.</span>
             </span>
             <span>
-              Total zone valuation: <strong>${inspectedZone.totalValuation.toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong>
+              Total {groupWord.toLowerCase()} valuation: <strong>${inspectedZone.totalValuation.toLocaleString('en-US', { minimumFractionDigits: 2 })}</strong>
             </span>
           </div>
 
