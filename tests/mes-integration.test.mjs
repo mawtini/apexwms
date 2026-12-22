@@ -46,6 +46,9 @@ test('a new lot is received once, and re-sending changes nothing', async () => {
   assert.equal(b.length, 1);
   assert.equal(b[0].quantityOnHand, 10);
   assert.equal(b[0].mesReceivedQty, 10);
+  // MES lots go to the default facility (the first active one)
+  const facs = (await call(START, 'GET', '/api/inventory')).body.facilities;
+  assert.equal(b[0].facilityId, (facs.find((f) => f.status === 'ACTIVE') || facs[0]).id);
 });
 test('a changed quantity applies only the difference', async () => {
   assert.equal((await send(lot({ quantityProduced: 14 }))).updated, 1);

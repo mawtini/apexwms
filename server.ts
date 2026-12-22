@@ -102,6 +102,23 @@ function uid(): string {
 }
 
 /** Readable numeric id like ORD-48213 that is guaranteed not to exist yet. */
+/** The facility new lots go to when none is chosen: the first ACTIVE facility (else the first one). */
+function defaultFacilityId(): string {
+  return (facilitiesState.find((f) => f.status === 'ACTIVE') || facilitiesState[0])?.id || '';
+}
+
+/** Find a facility by id, code or name (any case). */
+function findFacility(given: unknown): WarehouseFacility | undefined {
+  const g = String(given ?? '').trim().toLowerCase();
+  if (!g) return undefined;
+  return facilitiesState.find((f) => f.id.toLowerCase() === g || f.code.toLowerCase() === g || f.name.toLowerCase() === g);
+}
+
+/** Facility for a new lot: the given one if it exists, otherwise the default facility. */
+function resolveFacilityId(given?: unknown): string {
+  return findFacility(given)?.id || defaultFacilityId();
+}
+
 function numId<T extends { id: string }>(prefix: string, existing: T[], key: (row: T) => string | undefined = (r) => r.id): string {
   const taken = new Set(existing.map((r) => key(r)));
   for (let i = 0; i < 50; i++) {
@@ -388,6 +405,20 @@ async function initialize() {
       currentKg: 0
     } as Location);
     console.log(`[WMS] Bin locations are hidden: created placeholder bin "${UNASSIGNED_BIN_ID}" in zone ${UNASSIGNED_BIN_ZONE}.`);
+  }
+
+  // Every lot belongs to a facility. Lots from before facilities were used (or whose facility
+  // was removed) go to the default facility.
+  const fallbackFacility = defaultFacilityId();
+  if (fallbackFacility) {
+    let moved = 0;
+    batchesState.forEach((b) => {
+      if (!b.facilityId || !facilitiesState.some((f) => f.id === b.facilityId)) {
+        b.facilityId = fallbackFacility;
+        moved++;
+      }
+    });
+    if (moved > 0) console.log(`[WMS] Put ${moved} lot(s) without a facility into facility ${fallbackFacility}.`);
   }
 
   await persistence.commit(stateForPersistence() as any, { ...currentMeta(), ...meta });
@@ -1027,6 +1058,42 @@ app.get('/api/inventory', (req, res) => {
   });
 });
 
+// POST /api/inventory/lot-facility  { batchId, facilityId } - move a whole lot to another facility
+app.post('/api/inventory/lot-facility', (req, res) => {
+  const me = (req as any).user as StoredUser;
+  const batch = batchesState.find((b) => b.id === req.body?.batchId);
+  if (!batch) return res.status(404).json({ error: 'Lot not found.' });
+  const target = findFacility(req.body?.facilityId);
+  if (!target) return res.status(400).json({ error: `Facility '${req.body?.facilityId ?? ''}' not found.` });
+  const from = facilitiesState.find((f) => f.id === batch.facilityId);
+  if (batch.facilityId === target.id) return res.json({ success: true, batch });
+  batch.facilityId = target.id;
+  stockMovementsState.unshift(newMovement({
+    type: 'TRANSFER',
+    sku: batch.sku,
+    itemName: batch.itemName,
+    batchNo: batch.batchNo,
+    fromLocation: from ? from.code : '-',
+    toLocation: target.code,
+    quantity: batch.quantityOnHand,
+    operator: me.name,
+    referenceDoc: 'Facility change'
+  }));
+  auditLogsState.unshift({
+    id: `AUD-${uid()}`,
+    timestamp: nowStamp(),
+    userId: me.id,
+    userName: me.name,
+    userRole: me.role,
+    actionCategory: 'INVENTORY',
+    actionType: 'LOT_FACILITY_CHANGED',
+    targetEntity: `${batch.sku} / ${batch.batchNo}`,
+    details: `Moved lot ${batch.batchNo} (${batch.quantityOnHand} on hand) from ${from ? from.name : 'no facility'} to ${target.name}.`,
+    severity: 'INFO'
+  });
+  res.json({ success: true, batch });
+});
+
 // POST /api/inventory/receive - Inbound stock receiving with Batch No & Best Before Date
 app.post('/api/inventory/receive', (req, res) => {
   const { sku, batchNo, manufactureDate, bestBeforeDate, supplier, quantity, unitCost, category } = req.body;
@@ -1050,6 +1117,9 @@ app.post('/api/inventory/receive', (req, res) => {
   if (!skuObj) {
     return res.status(404).json({ error: `SKU ${sku} not found.` });
   }
+  if (req.body.facilityId && !findFacility(req.body.facilityId)) {
+    return res.status(400).json({ error: `Facility '${req.body.facilityId}' not found.` });
+  }
 
   if (category) {
     skuObj.category = category;
@@ -1069,6 +1139,7 @@ app.post('/api/inventory/receive', (req, res) => {
     bestBeforeDate,
     supplier: supplier || 'Standard Supplier',
     locationId,
+    facilityId: resolveFacilityId(req.body.facilityId),
     quantityOnHand: qty,
     quantityAllocated: 0,
     quantityAvailable: qty,
@@ -1222,7 +1293,8 @@ app.post("/api/integration/mes/finished-goods", (req, res) => {
         bestBeforeDate: expiryDate,
         supplier: "In-house production (MES)",
         locationId: resolveBinId(undefined) || UNASSIGNED_BIN_ID,
-        // MES lots land in bin "0" until bins are used
+        // MES lots land in bin "0" (bins are not used) and in the default facility
+        facilityId: defaultFacilityId(),
         quantityOnHand: qty,
         quantityAllocated: 0,
         quantityAvailable: wantHold ? 0 : qty,
@@ -1684,6 +1756,7 @@ app.post('/api/inventory/adjust', (req, res) => {
       bestBeforeDate: new Date(Date.now() + 180 * 24 * 3600 * 1000).toISOString().split('T')[0],
       supplier: 'Stock Take Adjustment',
       locationId: SHOW_BIN_LOCATIONS ? locationId || 'BAY-ADJ-01' : UNASSIGNED_BIN_ID,
+      facilityId: resolveFacilityId(req.body.facilityId),
       quantityOnHand: newQty,
       quantityAllocated: 0,
       quantityAvailable: newQty,
@@ -1790,6 +1863,7 @@ app.post('/api/inventory/import-skus', (req, res) => {
       bestBeforeDate: bestBefore || new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
       supplier: 'Opening Balance',
       locationId: UNASSIGNED_BIN_ID,
+      facilityId: defaultFacilityId(),
       quantityOnHand: qty,
       quantityAllocated: 0,
       quantityAvailable: qty,
@@ -1951,6 +2025,8 @@ app.post('/api/inventory/import-batches', (req, res) => {
 
     const skuObj = skusState.find((s) => s.sku === skuCode);
     if (!skuObj) return reject(`SKU ${skuCode} is not in the catalog. Import the SKU first.`);
+    const facilityText = String(item.facility ?? item.facilityId ?? '').trim();
+    if (facilityText && !findFacility(facilityText)) return reject(`Facility '${facilityText}' not found. Use a facility code or name from Inventory > Facilities.`);
 
     const cost = Number(item.unitCost) || 14.5;
     const mfgDate = item.manufactureDate || todayStr();
@@ -1970,6 +2046,7 @@ app.post('/api/inventory/import-batches', (req, res) => {
       bestBeforeDate: bbdDate,
       supplier: String(item.supplier || 'CSV Import Supplier').trim(),
       locationId: SHOW_BIN_LOCATIONS ? String(item.locationId || 'BAY-MAIN').trim() : UNASSIGNED_BIN_ID,
+      facilityId: resolveFacilityId(facilityText),
       quantityOnHand: qty,
       quantityAllocated: 0,
       quantityAvailable: status === 'ACTIVE' ? qty : 0,
@@ -2573,7 +2650,7 @@ app.post('/api/facilities', (req, res) => {
   }
 
   const newFacility: WarehouseFacility = {
-    id: `FAC-${String(facilitiesState.length + 1).padStart(2, '0')}`,
+    id: numId('FAC', facilitiesState), // never reuses an id (lots point to it)
     code: String(code).trim().toUpperCase(),
     name: String(name).trim(),
     address: address || '',
@@ -2613,7 +2690,8 @@ app.put('/api/facilities/:id', (req, res) => {
 
   facilitiesState[index] = {
     ...facilitiesState[index],
-    ...req.body
+    ...req.body,
+    id: facilitiesState[index].id // lots point to the id, so it never changes
   };
 
   const timestampStr = nowStamp();
@@ -2643,7 +2721,21 @@ app.delete('/api/facilities/:id', (req, res) => {
     return res.status(404).json({ error: `Facility '${decodedId}' not found.` });
   }
 
+  const facId = facilitiesState[index].id;
+  const lotsHere = batchesState.filter((b) => b.facilityId === facId && b.quantityOnHand !== 0);
+  if (lotsHere.length > 0) {
+    return res.status(400).json({
+      error: `Facility '${facilitiesState[index].name}' still holds ${lotsHere.length} lot(s) with stock. Move or use up that stock first.`
+    });
+  }
+  if (facilitiesState.length <= 1) {
+    return res.status(400).json({ error: 'Keep at least one facility: every lot must belong to one.' });
+  }
   const deletedFacility = facilitiesState.splice(index, 1)[0];
+  // Empty lots of the deleted facility move to the default facility.
+  batchesState.forEach((b) => {
+    if (b.facilityId === facId) b.facilityId = defaultFacilityId();
+  });
 
   const timestampStr = nowStamp();
   auditLogsState.unshift({
@@ -4140,6 +4232,7 @@ function getAgentContext(): AgentContext {
     stockMovements: stockMovementsState,
     auditLogs: auditLogsState,
     allowNegativeStock,
+    resolveFacilityId,
     configuredSqlServer,
     sqlConnectionError,
     getGenAIClient,

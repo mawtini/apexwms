@@ -558,6 +558,7 @@ export default function App() {
             onRefresh={loadData}
             onOpenRoleModal={() => setShowRoleModal(true)}
             customRolePermissions={customRolePermissions}
+            facilities={facilities}
           />
         )}
 

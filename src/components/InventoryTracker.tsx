@@ -45,7 +45,7 @@ import {
 } from 'lucide-react';
 import { Batch, Location, ProductSKU, StockMovement, AuditCategory, PurchaseOrder, ZoneType, WarehouseFacility, StorageZone, PickOrder } from '../types/wms';
 import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
-import { receiveInboundStock, toggleBatchQuarantine, fetchPurchaseOrders, createPurchaseOrder, deletePurchaseOrder, clearStockMovements, syncCatcherGourmetMatrix, createSKU, updateSKU, deleteSKU, deleteBatch, renameCategory, deleteCategory, adjustStock, createLocation, updateLocation, deleteLocation, createFacility, updateFacility, deleteFacility, createZone, updateZone, deleteZone } from '../services/api';
+import { receiveInboundStock, moveLotToFacility, toggleBatchQuarantine, fetchPurchaseOrders, createPurchaseOrder, deletePurchaseOrder, clearStockMovements, syncCatcherGourmetMatrix, createSKU, updateSKU, deleteSKU, deleteBatch, renameCategory, deleteCategory, adjustStock, createLocation, updateLocation, deleteLocation, createFacility, updateFacility, deleteFacility, createZone, updateZone, deleteZone } from '../services/api';
 import { InventoryReportGenerator } from './InventoryReportGenerator';
 import { RealtimeDashboard } from './RealtimeDashboard';
 import { CsvImportModal } from './CsvImportModal';
@@ -1085,6 +1085,24 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
 
   // Permissions
   const canReceiveInbound = hasPermission(currentUser.role, 'inbound:receive', customRolePermissions);
+  const canModifyStock = hasPermission(currentUser.role, 'inventory:write', customRolePermissions);
+
+  // Facilities: every lot is stored in one. New lots default to the first ACTIVE facility.
+  const defaultFacility = facilities.find((f) => f.status === 'ACTIVE') || facilities[0];
+  const facilityLabel = (id?: string) => {
+    const f = facilities.find((x) => x.id === id);
+    return f ? f.name : 'No facility';
+  };
+  const handleMoveLotFacility = async (batch: Batch, facilityId: string) => {
+    if (!facilityId || facilityId === batch.facilityId) return;
+    if (!window.confirm(`Move lot ${batch.batchNo} (${batch.quantityOnHand} on hand) from ${facilityLabel(batch.facilityId)} to ${facilityLabel(facilityId)}?`)) return;
+    try {
+      await moveLotToFacility(batch.id, facilityId);
+      onRefresh();
+    } catch (err: any) {
+      alert(err.message);
+    }
+  };
   const canManageQuarantine = hasPermission(currentUser.role, 'quarantine:manage', customRolePermissions);
   const [permissionWarning, setPermissionWarning] = useState<string | null>(null);
 
@@ -1108,6 +1126,8 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
   const [inboundBbd, setInboundBbd] = useState('2026-09-15');
   const [inboundSupplier, setInboundSupplier] = useState('Premier Global Logistics');
   const [inboundLocationId, setInboundLocationId] = useState(resolveBinId(locations[0]?.id || 'A-01-01'));
+  const [inboundFacilityId, setInboundFacilityId] = useState('');
+  const effectiveInboundFacilityId = inboundFacilityId || defaultFacility?.id || '';
   const [inboundQty, setInboundQty] = useState<number>(50);
   const [inboundUnitCost, setInboundUnitCost] = useState<number>(12.50);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -1148,7 +1168,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       batch.sku.toLowerCase().includes(searchTerm.toLowerCase()) ||
       batch.itemName.toLowerCase().includes(searchTerm.toLowerCase()) ||
       batch.batchNo.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      batch.locationId.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      facilityLabel(batch.facilityId).toLowerCase().includes(searchTerm.toLowerCase()) ||
       batch.supplier.toLowerCase().includes(searchTerm.toLowerCase());
 
     const matchesStatus =
@@ -1159,9 +1179,8 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       (selectedStatusFilter === 'QUARANTINED' && batch.status === 'QUARANTINED') ||
       (selectedStatusFilter === 'HEALTHY' && batch.expiryAlert === 'HEALTHY' && batch.status === 'ACTIVE');
 
-    const matchesZone =
-      selectedZoneFilter === 'ALL' ||
-      (batch.locationDetails && batch.locationDetails.zone === selectedZoneFilter);
+    // (selectedZoneFilter now holds a facility id)
+    const matchesZone = selectedZoneFilter === 'ALL' || batch.facilityId === selectedZoneFilter;
 
     const matchesCategory =
       selectedCategoryFilter === 'ALL' || batch.category === selectedCategoryFilter;
@@ -1185,7 +1204,9 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       (selectedStatusFilter === 'REORDER_NEEDED' && isLow) ||
       (selectedStatusFilter === 'HEALTHY' && !isLow);
 
-    const matchesZone = selectedZoneFilter === 'ALL' || sku.storageZone === selectedZoneFilter;
+    // A SKU matches a facility when it has a lot with stock there.
+    const matchesZone =
+      selectedZoneFilter === 'ALL' || batches.some((b) => b.sku === sku.sku && b.facilityId === selectedZoneFilter && b.quantityOnHand !== 0);
 
     const matchesCategory =
       selectedCategoryFilter === 'ALL' || sku.category === selectedCategoryFilter;
@@ -1325,6 +1346,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
         bestBeforeDate: inboundBbd,
         supplier: inboundSupplier,
         locationId: resolveBinId(inboundLocationId),
+        facilityId: effectiveInboundFacilityId,
         quantity: Number(inboundQty)
       });
 
@@ -1333,7 +1355,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
           'INBOUND',
           'STOCK_INBOUND_RECEIVE',
           `Batch ${inboundBatchNo}`,
-          `Received ${inboundQty} units of SKU ${inboundSku} into Bin ${resolveBinId(inboundLocationId)} (Supplier: ${inboundSupplier}, BBD: ${inboundBbd}).`,
+          `Received ${inboundQty} units of SKU ${inboundSku} into ${facilityLabel(effectiveInboundFacilityId)} (Supplier: ${inboundSupplier}, BBD: ${inboundBbd}).`,
           'INFO'
         );
       }
@@ -1645,7 +1667,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              placeholder="Search SKU, Item Name, Batch No, Bin Location, or Barcode..."
+              placeholder="Search SKU, Item Name, Batch No, Facility, or Barcode..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-300/80 rounded-xl text-sm text-slate-900 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 transition-all"
@@ -1685,10 +1707,10 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
               onChange={(e) => setSelectedZoneFilter(e.target.value)}
               className="bg-slate-50 border border-slate-300/80 text-xs font-semibold text-slate-800 rounded-xl px-3.5 py-2.5 focus:outline-none focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10 cursor-pointer transition-all"
             >
-              <option value="ALL">All Storage Zones</option>
-              {(zones && zones.length > 0 ? zones : INITIAL_ZONES).map((z) => (
-                <option key={z.code} value={z.code}>
-                  {z.icon ? `${z.icon} ` : ''}{z.title || z.code}
+              <option value="ALL">All Facilities</option>
+              {facilities.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
                 </option>
               ))}
             </select>
@@ -1749,7 +1771,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                   <th className="py-3 px-4">SKU & Item Name</th>
                   <th className="py-3 px-4">Batch / Lot No</th>
                   <th className="py-3 px-4">Best Before Date (BBD)</th>
-                  <th className="py-3 px-4">Bin Location</th>
+                  <th className="py-3 px-4">Facility</th>
                   <th className="py-3 px-4">On-Hand / Available</th>
                   <th className="py-3 px-4">Reorder Status</th>
                   <th className="py-3 px-4 text-right">Actions</th>
@@ -1828,15 +1850,25 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                           </div>
                         </td>
 
-                        {/* Bin Location */}
+                        {/* Facility (users who may modify stock can move the lot to another facility) */}
                         <td className="py-3.5 px-4">
-                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-mono font-bold bg-slate-100 text-blue-700 border border-slate-200">
-                            <MapPin className="w-3 h-3 mr-1 text-blue-600" />
-                            {batch.locationId}
-                          </span>
-                          {batch.locationDetails && (
-                            <span className="text-xs text-slate-500 block mt-0.5">
-                              Zone: {batch.locationDetails.zone}
+                          {canModifyStock && facilities.length > 1 ? (
+                            <select
+                              value={batch.facilityId || ''}
+                              onChange={(e) => handleMoveLotFacility(batch, e.target.value)}
+                              aria-label={`Facility of lot ${batch.batchNo}`}
+                              title="Change to move this lot to another facility"
+                              className="max-w-[11rem] bg-slate-50 border border-slate-200 rounded-md px-2 py-1 text-xs font-semibold text-blue-800 focus:outline-none focus:border-blue-500 cursor-pointer"
+                            >
+                              {!batch.facilityId && <option value="">No facility</option>}
+                              {facilities.map((f) => (
+                                <option key={f.id} value={f.id}>{f.name}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold bg-slate-100 text-blue-800 border border-slate-200">
+                              <MapPin className="w-3 h-3 mr-1 text-blue-600" />
+                              {facilityLabel(batch.facilityId)}
                             </span>
                           )}
                         </td>
@@ -3653,7 +3685,23 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 </div>
               </div>
 
-              <div className={`grid ${SHOW_BIN_LOCATIONS ? 'grid-cols-2' : 'grid-cols-1'} gap-3`}>
+              <div className={`grid ${SHOW_BIN_LOCATIONS ? 'grid-cols-3' : 'grid-cols-2'} gap-3`}>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">Facility</label>
+                  <select
+                    required
+                    value={effectiveInboundFacilityId}
+                    onChange={(e) => setInboundFacilityId(e.target.value)}
+                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500"
+                  >
+                    {facilities.length === 0 && <option value="">No facility yet (add one in Inventory &gt; Facilities)</option>}
+                    {facilities.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name} ({f.code}){f.status !== 'ACTIVE' ? ` - ${f.status}` : ''}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 {/* Bin choice is hidden while bin locations are switched off; stock goes to the placeholder bin. */}
                 {SHOW_BIN_LOCATIONS && (
                 <div>

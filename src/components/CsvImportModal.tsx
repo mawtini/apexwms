@@ -22,10 +22,11 @@ CG-SAUCE-05,Catcher Gourmet Vanilla Bean Sauce,Sauces,15,50,14.50,Bottle,DRY,Ric
 CG-SYRUP-09,Catcher Gourmet Hazelnut Flavored Syrup,Syrups,20,60,18.00,Bottle,DRY,Aromatic hazelnut specialty syrup,150
 CG-POWDER-04,Catcher Gourmet Dark Cocoa Powder,Powders,10,30,22.50,Canister,DRY,Premium Dutch-processed dark cocoa,45`;
 
-const BATCH_CSV_TEMPLATE = `batchNo,sku,manufactureDate,bestBeforeDate,quantityOnHand,locationId,supplier,unitCost,notes
-BATCH-2026-901,CG-SAUCE-01,2026-02-01,2027-02-01,120,BAY-COLD-01,Catcher Gourmet Mfg,14.50,Initial Q1 Stock Receive
-BATCH-2026-902,CG-SYRUP-01,2026-02-05,2027-08-05,80,BAY-DRY-03,Catcher Gourmet Mfg,18.00,Warehouse Aisle 2 Bay 3
-BATCH-2026-903,CG-POWDER-01,2026-01-20,2026-11-20,50,BAY-HAZMAT-01,Catcher Gourmet Mfg,22.50,Special storage lot`;
+// facility = the facility code or name from Inventory > Facilities (empty = the default facility)
+const BATCH_CSV_TEMPLATE = `batchNo,sku,manufactureDate,bestBeforeDate,quantityOnHand,facility,supplier,unitCost,notes
+BATCH-2026-901,CG-SAUCE-01,2026-02-01,2027-02-01,120,MDC-01,Catcher Gourmet Mfg,14.50,Initial Q1 Stock Receive
+BATCH-2026-902,CG-SYRUP-01,2026-02-05,2027-08-05,80,MDC-01,Catcher Gourmet Mfg,18.00,Second delivery
+BATCH-2026-903,CG-POWDER-01,2026-01-20,2026-11-20,50,,Catcher Gourmet Mfg,22.50,Goes to the default facility`;
 
 export const CsvImportModal: React.FC<CsvImportModalProps> = ({
   isOpen,
@@ -184,6 +185,8 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
           quantityOnHand: Number(rowObj['quantityonhand'] || rowObj['qty'] || rowObj['quantity']) || 0,
           // While bin locations are hidden, any bin in the file is ignored and the placeholder bin is used.
           locationId: resolveBinId(rowObj['locationid'] || rowObj['location'] || rowObj['bin'] || 'BAY-MAIN'),
+          // Facility code or name; empty = the default facility (the server checks it exists).
+          facility: String(rowObj['facility'] || rowObj['facilitycode'] || rowObj['facilityid'] || '').trim(),
           supplier: rowObj['supplier'] || 'CSV Supplier',
           unitCost: Number(rowObj['unitcost'] || rowObj['cost']) || 14.5,
           notes: rowObj['notes'] || 'Imported via CSV'
@@ -462,7 +465,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               placeholder={
                 importType === 'SKU'
                   ? 'sku,name,category,minStockLevel,reorderQuantity,unitCost,unit,storageZone,initialQty\nCG-SAUCE-05,Catcher Gourmet Vanilla Bean Sauce,Sauces,15,50,14.50,Bottle,DRY,100'
-                  : 'batchNo,sku,manufactureDate,bestBeforeDate,quantityOnHand,locationId,supplier\nBATCH-2026-901,CG-SAUCE-01,2026-02-01,2027-02-01,120,BAY-COLD-01,Catcher Gourmet Mfg'
+                  : 'batchNo,sku,manufactureDate,bestBeforeDate,quantityOnHand,facility,supplier\nBATCH-2026-901,CG-SAUCE-01,2026-02-01,2027-02-01,120,MDC-01,Catcher Gourmet Mfg'
               }
               className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs font-mono text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500"
             />
@@ -509,7 +512,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                         <>
                           <th className="p-2">Batch No</th>
                           <th className="p-2">SKU</th>
-                          <th className="p-2">Location</th>
+                          <th className="p-2">Facility</th>
                           <th className="p-2">BBD / Expiry</th>
                           <th className="p-2 text-right">Quantity</th>
                         </>
@@ -546,7 +549,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
                             <>
                               <td className="p-2 font-bold text-slate-900">{formatted.batchNo || '-'}</td>
                               <td className="p-2 text-slate-800">{formatted.sku || '-'}</td>
-                              <td className="p-2 text-slate-600">{formatted.locationId}</td>
+                              <td className="p-2 text-slate-600">{formatted.facility || '(default)'}</td>
                               <td className="p-2 text-slate-600">{formatted.bestBeforeDate}</td>
                               <td className="p-2 text-right font-bold text-blue-700">{formatted.quantityOnHand}</td>
                             </>

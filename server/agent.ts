@@ -12,6 +12,8 @@ export interface AgentContext {
   stockMovements: StockMovement[];
   auditLogs: AuditLogEntry[];
   allowNegativeStock: boolean;
+  /** Facility for a new lot: the given one if it exists, otherwise the first active facility. */
+  resolveFacilityId: (given?: string) => string;
   configuredSqlServer: { host: string; port: number | string; database: string } | null;
   sqlConnectionError: string | null;
   getGenAIClient: () => GoogleGenAI | null;
@@ -551,6 +553,7 @@ export async function executeAgentTool(
           bestBeforeDate: String(bestBeforeDate),
           manufactureDate: manufactureDate ? String(manufactureDate) : nowStamp().slice(0, 10),
           locationId: String(locationId),
+          facilityId: ctx.resolveFacilityId(),
           status: 'ACTIVE',
           receivedAt: nowStamp(),
           supplier: supplier ? String(supplier) : 'External AI Agent Supplier'

@@ -20,6 +20,7 @@ export async function receiveInboundStock(data: {
   bestBeforeDate: string;
   supplier: string;
   locationId: string;
+  facilityId?: string;
   quantity: number;
   unitCost?: number;
   category?: string;
@@ -32,6 +33,20 @@ export async function receiveInboundStock(data: {
   if (!res.ok) {
     const err = await res.json();
     throw new Error(err.error || 'Receiving failed');
+  }
+  return await res.json();
+}
+
+/** Move a whole lot to another facility. */
+export async function moveLotToFacility(batchId: string, facilityId: string) {
+  const res = await apiFetch('/api/inventory/lot-facility', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ batchId, facilityId })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || 'Could not change the facility');
   }
   return await res.json();
 }
