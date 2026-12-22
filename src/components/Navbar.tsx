@@ -46,7 +46,9 @@ const mainTabs: MenuTab[] = [
   { id: 'salesOrders', label: 'Sales Orders', icon: ShoppingBag },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'traceability', label: 'Traceability', icon: History },
-  { id: 'route', label: 'Routes', icon: Route },
+  // Routes (pick-walk planning between aisles and bins) is hidden: the company does not use aisles or bins.
+  // The page is kept in the code (RouteOptimizerView); add this line back to show it again:
+  // { id: 'route', label: 'Routes', icon: Route },
   { id: 'mssql', label: 'MS SQL', icon: Database },
   { id: 'agentApi', label: 'AI Agent API', icon: Bot },
 ];
