@@ -18,7 +18,8 @@ import {
   Cpu,
   ArrowRight,
   Database,
-  Sparkles
+  Sparkles,
+  ShieldAlert
 } from 'lucide-react';
 import {
   fetchAgentApiDetails,
@@ -34,7 +35,35 @@ interface AiAgentApiViewProps {
   currentUser: UserProfile;
 }
 
+/**
+ * The AI Agent API page is for the Admin role only (like the MS SQL page).
+ * Other roles see a "restricted" notice, and the page never loads the API key for them.
+ * The server refuses /api/agent/... to signed-in users who are not Admin.
+ */
 export const AiAgentApiView: React.FC<AiAgentApiViewProps> = ({ currentUser }) => {
+  if (currentUser.role !== 'Admin') {
+    return (
+      <div className="bg-white border border-slate-200 rounded-3xl p-8 text-center space-y-6 max-w-2xl mx-auto my-8 shadow-xl text-slate-900">
+        <div className="w-16 h-16 rounded-2xl bg-rose-100 border border-rose-300 flex items-center justify-center mx-auto text-rose-600">
+          <ShieldAlert className="w-8 h-8" />
+        </div>
+        <div className="space-y-2">
+          <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-rose-100 text-rose-800 border border-rose-200">
+            Access Restricted (RBAC Policy)
+          </span>
+          <h3 className="text-2xl font-black text-slate-900">AI Agent API Requires Admin Role</h3>
+          <p className="text-sm text-slate-600 leading-relaxed max-w-lg mx-auto">
+            Your current role is <strong className="text-slate-900 font-mono">{currentUser.role}</strong>. The AI Agent API key,
+            tools and test console are only available to <strong>Admin</strong> users.
+          </p>
+        </div>
+      </div>
+    );
+  }
+  return <AiAgentApiAdminView currentUser={currentUser} />;
+};
+
+const AiAgentApiAdminView: React.FC<AiAgentApiViewProps> = ({ currentUser }) => {
   const [apiKey, setApiKey] = useState<string>('');
   const [baseUrl, setBaseUrl] = useState<string>('');
   const [showKey, setShowKey] = useState<boolean>(false);

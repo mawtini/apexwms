@@ -101,6 +101,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   customRolePermissions
 }) => {
   const canUseSqlConsole = hasPermission(currentUser.role, 'mssql:console', customRolePermissions);
+  const canUseAgentApi = currentUser.role === 'Admin';
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -258,6 +259,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <span>Switch Account / RBAC Roles</span>
                       </button>
 
+                      {canUseAgentApi && (
                       <button
                         onClick={() => {
                           setShowUserDropdown(false);
@@ -268,6 +270,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <Bot className="w-4 h-4 text-purple-600" />
                         <span>AI Agent API & Tools</span>
                       </button>
+                      )}
                     </div>
 
                     <div className="pt-1 border-t border-slate-100 px-1">
@@ -579,9 +582,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
 
                   {tab.id === 'agentApi' && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
-                      v1
-                    </span>
+                    <>
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
+                        v1
+                      </span>
+                      {!canUseAgentApi && <Lock className="w-3.5 h-3.5 text-amber-500" />}
+                    </>
                   )}
                 </button>
               );

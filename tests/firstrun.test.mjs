@@ -123,3 +123,19 @@ test('Admin can add, rename and delete roles; others cannot; Admin role is prote
   assert.equal((await call('POST', '/api/roles', { name: 'Night Shift' }, token)).status, 200);
   assert.equal((await call('DELETE', `/api/roles/${encodeURIComponent('Night Shift')}`, undefined, token)).status, 200);
 });
+
+test('the AI Agent API (key, tools, chat) is for the Admin role only; the API key still works', async () => {
+  const token = (await call('POST', '/api/auth/login', { email: 'boss@mayralab.test', password: 'NewPass12345' })).body.token;
+  const wt = (await call('POST', '/api/auth/login', { email: 'wally@test', password: 'Warehouse123' })).body.token;
+  // Warehouse (which also has settings:manage from an earlier test) is refused everywhere under /api/agent/
+  assert.equal((await call('GET', '/api/agent/key', undefined, wt)).status, 403);
+  assert.equal((await call('GET', '/api/agent/v1/status', undefined, wt)).status, 403);
+  assert.equal((await call('POST', '/api/agent/v1/execute', { tool: 'get_inventory', parameters: {} }, wt)).status, 403);
+  // Admin is allowed
+  const key = await call('GET', '/api/agent/key', undefined, token);
+  assert.equal(key.status, 200);
+  assert.equal((await call('GET', '/api/agent/v1/status', undefined, token)).status, 200);
+  // an external agent with the X-API-Key is still allowed
+  const r = await fetch(BASE + '/api/agent/v1/status', { headers: { 'X-API-Key': key.body.apiKey } });
+  assert.equal(r.status, 200);
+});

@@ -463,6 +463,10 @@ app.use('/api', async (req, res, next) => {
     if (!isAllowed(user.role, need, rolePermsState)) {
       return res.status(403).json({ error: `Your role (${user.role}) is not allowed to do this.` });
     }
+    // AI Agent API: only the Admin role when signed in (external agents use the X-API-Key instead).
+    if (full.split(' ')[1].startsWith('/api/agent/') && !(req as any).isAgent && user.role !== ADMIN_ROLE) {
+      return res.status(403).json({ error: 'Only an Admin can use the AI Agent API page.' });
+    }
     (req as any).user = user;
   }
 
@@ -4074,11 +4078,11 @@ function getAgentContext(): AgentContext {
   };
 }
 
-// GET /api/agent/key - View active AI Agent API key (Admin / Warehouse)
+// GET /api/agent/key - View active AI Agent API key (Admin only)
 app.get('/api/agent/key', (req, res) => {
   const me = (req as any).user as StoredUser;
-  if (me.role !== 'Admin' && me.role !== 'Warehouse') {
-    return res.status(403).json({ error: 'Only Admin and Warehouse can access AI Agent API credentials.' });
+  if (me.role !== 'Admin') {
+    return res.status(403).json({ error: 'Only an Admin can see the AI Agent API key.' });
   }
   const host = req.get('host') || 'localhost:3000';
   const protocol = req.protocol || 'http';
