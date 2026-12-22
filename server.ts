@@ -419,6 +419,8 @@ function acquireLock(): Promise<() => void> {
   return prev.then(() => release);
 }
 
+const ALLOWED_WHILE_PASSWORD_CHANGE = new Set(['GET /api/auth/me', 'POST /api/auth/change-password', 'POST /api/audit-logs']);
+
 const PUBLIC_API = new Set([
   'GET /api/health',
   'GET /api/mssql/ping',
@@ -468,6 +470,12 @@ app.use('/api', async (req, res, next) => {
       return res.status(403).json({ error: 'Only an Admin can use the AI Agent API page.' });
     }
     (req as any).user = user;
+
+    // Temporary password (set by an Admin or the reset command): until the person chooses their own,
+    // they may only see who they are, change the password, and write the sign-out audit entry.
+    if (user.mustChangePassword && !(req as any).isAgent && !ALLOWED_WHILE_PASSWORD_CHANGE.has(full)) {
+      return res.status(403).json({ error: 'Choose a new password first.', code: 'PASSWORD_CHANGE_REQUIRED' });
+    }
   }
 
   if (
@@ -629,7 +637,9 @@ app.post('/api/auth/change-password', (req, res) => {
   }
   const problem = passwordProblem(newPassword);
   if (problem) return res.status(400).json({ error: problem });
+  if (newPassword === currentPassword) return res.status(400).json({ error: 'Choose a password that is different from the current one.' });
   me.passwordHash = hashPassword(newPassword);
+  me.mustChangePassword = false;
   auditLogsState.unshift({
     id: `AUD-${uid()}`,
     timestamp: nowStamp(),
@@ -2873,7 +2883,8 @@ app.post('/api/users', (req, res) => {
     department: department?.trim() || 'Warehouse Operations',
     shift: shift?.trim() || 'First Shift (07:00 - 15:30)',
     badgeCode: badgeCode?.trim() || `BDG-${Math.floor(1000 + Math.random() * 9000)}`,
-    passwordHash: hashPassword(password)
+    passwordHash: hashPassword(password),
+    mustChangePassword: true // the starting password is temporary
   };
 
   usersState.push(newUser);
@@ -2936,7 +2947,9 @@ app.put('/api/users/:id', (req, res) => {
     department: department !== undefined ? department.trim() : existingUser.department,
     shift: shift !== undefined ? shift.trim() : existingUser.shift,
     badgeCode: badgeCode !== undefined ? badgeCode.trim() : existingUser.badgeCode,
-    passwordHash: password ? hashPassword(password) : existingUser.passwordHash
+    passwordHash: password ? hashPassword(password) : existingUser.passwordHash,
+    // A password set by an Admin for someone else is temporary; setting your own is not.
+    mustChangePassword: password ? caller.id !== id : existingUser.mustChangePassword
   };
 
   usersState[userIndex] = updatedUser;

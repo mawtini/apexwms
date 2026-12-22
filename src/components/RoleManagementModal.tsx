@@ -969,7 +969,8 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Starting Password (min. 8 characters)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Temporary Password (min. 8 characters)</label>
+                <p className="text-[11px] text-slate-500 mb-1">The person must choose their own password the first time they sign in.</p>
                 <input
                   type="password"
                   autoComplete="new-password"
@@ -1098,6 +1099,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Reset Password (leave empty to keep the current one)</label>
+                <p className="text-[11px] text-slate-500 mb-1">
+                  A password you set for someone else is temporary: they must choose their own at their next sign-in.
+                </p>
                 <input
                   type="password"
                   autoComplete="new-password"

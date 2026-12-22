@@ -12,6 +12,7 @@ import { AiAdvisorModal } from './components/AiAdvisorModal';
 import { RoleManagementModal } from './components/RoleManagementModal';
 import { UserProfileModal } from './components/UserProfileModal';
 import { LoginModal } from './components/LoginModal';
+import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { DataBackupModal } from './components/DataBackupModal';
 import { fetchInventory, fetchOrders, fetchAuditLogs, createAuditLogEntry, fetchUsers, createUser, updateUserProfile, deleteUser, fetchMe, saveRolePermissions, createRole, renameRole, deleteRole, fetchSettings, saveSettings, RolePermissionMap } from './services/api';
 import { AUTH_EXPIRED_EVENT, getToken, setToken } from './services/http';
@@ -251,14 +252,15 @@ export default function App() {
   }, []);
 
   // Load data after signing in, and refresh regularly so changes made on other computers appear.
+  // Not while the person still has to replace a temporary password (the server refuses until then).
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || currentUser.mustChangePassword) return;
     loadData();
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') loadData();
     }, 20000);
     return () => clearInterval(timer);
-  }, [isLoggedIn]);
+  }, [isLoggedIn, currentUser.mustChangePassword]);
 
   const logAuditActivity = (
     actionCategory: AuditCategory,
@@ -410,6 +412,20 @@ export default function App() {
 
   if (!isLoggedIn) {
     return <LoginModal isOpen={true} onLogin={handleLogin} prefillEmail={loginPrefill} notice={loginNotice} />;
+  }
+
+  // Temporary password: the person must choose their own before using ApexWMS.
+  if (currentUser.mustChangePassword) {
+    return (
+      <ForcePasswordChange
+        user={currentUser}
+        onLogout={handleLogout}
+        onDone={async () => {
+          const me = await fetchMe();
+          setCurrentUser(me ? me.user : { ...currentUser, mustChangePassword: false });
+        }}
+      />
+    );
   }
 
   return (

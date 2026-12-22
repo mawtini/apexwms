@@ -70,6 +70,8 @@ export interface UserProfile {
   department: string;
   shift: string;
   badgeCode: string;
+  /** True after an Admin set a temporary password: the person must choose their own at the next sign-in. */
+  mustChangePassword?: boolean;
 }
 
 export interface RoleDefinition {

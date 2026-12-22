@@ -21,6 +21,14 @@ async function api(method, path, body, tok = token) {
   try { json = await res.json(); } catch {}
   return { status: res.status, body: json };
 }
+
+// New users get a temporary password. Sign in once and replace it (then set it back), so later
+// checks test the role and not the "choose a new password" block.
+const activate = async (email, pw, callFn) => {
+  const t = (await callFn('POST', '/api/auth/login', { email, password: pw }, '')).body.token;
+  assert.equal((await callFn('POST', '/api/auth/change-password', { currentPassword: pw, newPassword: pw + 'Tmp' }, t)).status, 200);
+  assert.equal((await callFn('POST', '/api/auth/change-password', { currentPassword: pw + 'Tmp', newPassword: pw }, t)).status, 200);
+};
 const inv = async () => (await api('GET', '/api/inventory')).body;
 const batchOf = async (batchNo, s) => (await inv()).batches.find((b) => b.batchNo === batchNo && (!s || b.sku === s));
 
@@ -70,6 +78,7 @@ test('roles are enforced on the server', async () => {
   // create a Picker and sign in as them
   const created = await api('POST', '/api/users', { name: 'Pat Picker', email: 'pat@test.local', role: 'QA', password: 'Picker12345' });
   assert.equal(created.status, 200, JSON.stringify(created.body));
+  await activate('pat@test.local', 'Picker12345', api);
   assert.equal((await api('POST', '/api/users', { name: 'x', email: 'weak@test.local', role: 'QA', password: 'short' })).status, 400);
   const pick = await api('POST', '/api/auth/login', { email: 'pat@test.local', password: 'Picker12345' }, '');
   assert.equal(pick.status, 200);
@@ -280,6 +289,7 @@ test('NEG allow-negative-stock is off by default and only an Admin can change it
   assert.equal((await api('GET', '/api/settings')).body.allowNegativeStock, false);
   const made = await api('POST', '/api/users', { name: 'Nina Picker', email: 'nina@test.local', role: 'QA', password: 'Picker12345' });
   assert.equal(made.status, 200, JSON.stringify(made.body));
+  await activate('nina@test.local', 'Picker12345', api);
   const pt = (await api('POST', '/api/auth/login', { email: 'nina@test.local', password: 'Picker12345' }, '')).body.token;
   assert.equal((await api('GET', '/api/settings', undefined, pt)).status, 200); // anyone signed in may read it
   assert.equal((await api('PUT', '/api/settings', { allowNegativeStock: true }, pt)).status, 403);
@@ -417,6 +427,7 @@ test('PRICE only an Admin can change SKU unit prices; lots keep their cost', asy
   // a Warehouse user (has inventory:write) is still refused
   const mgr = await api('POST', '/api/users', { name: 'Mia Manager', email: 'mia@test.local', role: 'Warehouse', password: 'Manager12345' });
   assert.equal(mgr.status, 200, JSON.stringify(mgr.body));
+  await activate('mia@test.local', 'Manager12345', api);
   const mt = (await api('POST', '/api/auth/login', { email: 'mia@test.local', password: 'Manager12345' }, '')).body.token;
   assert.equal((await api('PUT', '/api/sku-pricing', { updates: [{ sku: target.sku, unitCost: 1 }] }, mt)).status, 403);
   // the general SKU edit does not change the price either

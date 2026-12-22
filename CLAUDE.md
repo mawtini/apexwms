@@ -18,7 +18,7 @@ and say which file to change and why.
 ## Commands (PowerShell, in C:\Dev\apexwms)
 - `npm ci` – install exact packages from the lock file
 - `npm run dev` – run from source at http://localhost:3000
-- `npm test` – 61 tests, all must pass before committing
+- `npm test` – 62 tests, all must pass before committing
 - `npm run build` – front end + `dist/server.cjs`
 - `npm run build:service` – service build to `dist-service/server.cjs`
 - `npm run desktop:dist` – workstation installer (.exe)
