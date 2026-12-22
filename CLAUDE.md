@@ -18,10 +18,19 @@ and say which file to change and why.
 ## Commands (PowerShell, in C:\Dev\apexwms)
 - `npm ci` – install exact packages from the lock file
 - `npm run dev` – run from source at http://localhost:3000
-- `npm test` – 62 tests, all must pass before committing
+- `npm test` – 63 tests, all must pass before committing
 - `npm run build` – front end + `dist/server.cjs`
 - `npm run build:service` – service build to `dist-service/server.cjs`
 - `npm run desktop:dist` – workstation installer (.exe)
+- `npm run reset-password -- <e-mail or badge> <temporary password>` – reset a forgotten password while `npm run dev` runs
+
+## Forgotten passwords
+- An Admin resets other people's passwords in RBAC > User Directory (edit user). Any password an Admin sets for
+  someone else (and a new user's starting password) is temporary: they must choose their own at the next sign-in.
+- Nobody can sign in as Admin: on the server, in PowerShell as Administrator:
+  `cd C:\ApexWMS\service` then `node reset-password.cjs <e-mail> <temporary password>` (ApexWMS must be running).
+  It goes through the running ApexWMS (never straight into SQL Server) and needs the `reset-password.key` file that
+  ApexWMS writes in its folder at each start. Keep at least two Admin accounts.
 
 ## Rules
 - **Keep the MES sync.** `POST /api/integration/mes/finished-goods` in `server.ts`, the `keepAuditUser` check in the
@@ -37,7 +46,7 @@ and say which file to change and why.
 
 ## Workflow
 change → test at localhost:3000 → `npm test` → commit → push → deploy to the server
-(back up DBs and `C:\ApexWMS\service`, pull, build, copy `server.cjs` + `dist`, restart ApexWMS (on the laptop it was the
+(back up DBs and `C:\ApexWMS\service`, pull, build, copy `server.cjs` + `dist` (+ `deploy\windows\reset-password.cjs` the first time), restart ApexWMS (on the laptop it was the
 scheduled task "ApexWMS Service"; confirm the name on the server at the first deploy), check from another PC) → tag the version (`wms-main-q`, ...).
 Current deployed version: tag `wms-main-p`.
 

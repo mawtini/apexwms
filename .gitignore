@@ -20,3 +20,4 @@ dist/
 *.dump
 .kettler-auth-secret
 pgpass.conf
+reset-password.key

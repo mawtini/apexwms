@@ -10,6 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
+    "reset-password": "node deploy/windows/reset-password.cjs",
     "test": "node --import tsx --test tests/persistence.test.ts tests/api.test.mjs tests/firstrun.test.mjs tests/csvimport.test.mjs tests/mes-integration.test.mjs tests/sqlstartup.test.ts tests/roles.test.ts",
     "build:ui": "vite build",
     "build:service": "esbuild server.ts --bundle --platform=node --format=cjs --external:vite --outfile=dist-service/server.cjs --sourcemap --log-level=warning",

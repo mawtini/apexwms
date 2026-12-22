@@ -1,22 +1,30 @@
 // First start on an empty database (the real-world path): no demo data, admin from .env.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
 
 const PORT = 3700 + Math.floor(Math.random() * 200);
+const RESET_KEY_FILE = path.join(os.tmpdir(), `apexwms-reset-${PORT}-${process.pid}.key`);
 const BASE = `http://127.0.0.1:${PORT}`;
 let proc;
 const logs = [];
 before(async () => {
   proc = spawn(process.execPath, ['--import', 'tsx', 'server.ts'], {
-    env: { ...process.env, PORT: String(PORT), WMS_STORE: 'memory', ADMIN_EMAIL: 'boss@mayralab.test', ADMIN_PASSWORD: 'BossPass123', NODE_ENV: 'production' },
+    env: { ...process.env, PORT: String(PORT), WMS_STORE: 'memory', ADMIN_EMAIL: 'boss@mayralab.test', ADMIN_PASSWORD: 'BossPass123', NODE_ENV: 'production', RESET_KEY_FILE },
     stdio: ['ignore', 'pipe', 'pipe']
   });
   proc.stdout.on('data', (d) => logs.push(String(d)));
   proc.stderr.on('data', (d) => logs.push(String(d)));
   for (let i = 0; i < 60; i++) { try { if ((await fetch(BASE + '/api/health')).ok) break; } catch {} await new Promise((r) => setTimeout(r, 500)); }
 });
-after(() => proc && proc.kill());
+after(() => {
+  if (proc) proc.kill();
+  fs.rmSync(RESET_KEY_FILE, { force: true });
+});
 
 const call = async (method, path, body, token) => {
   const r = await fetch(BASE + path, { method, headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body ? JSON.stringify(body) : undefined });
@@ -180,4 +188,38 @@ test('a password set by an Admin is temporary: the person must choose their own 
   const me = (await call('GET', '/api/auth/me', undefined, token)).body.user;
   assert.equal((await call('PUT', `/api/users/${me.id}`, { password: 'NewPass12345' }, token)).status, 200);
   assert.equal((await call('GET', '/api/inventory', undefined, token)).status, 200);
+});
+
+test('the reset-password command on the server PC resets a password (temporary) and needs the key file', async () => {
+  const run = (args, env = {}) =>
+    promisify(execFile)(process.execPath, ['deploy/windows/reset-password.cjs', ...args], { env: { ...process.env, PORT: String(PORT), RESET_KEY_FILE, ...env } })
+      .then((r) => ({ code: 0, out: r.stdout }))
+      .catch((e) => ({ code: e.code, out: String(e.stdout) + String(e.stderr) }));
+
+  // the boss "forgot" the password
+  const ok = await run(['boss@mayralab.test', 'Rescue-12345']);
+  assert.equal(ok.code, 0, ok.out);
+  assert.match(ok.out, /Password reset for/);
+  assert.equal((await call('POST', '/api/auth/login', { email: 'boss@mayralab.test', password: 'NewPass12345' })).status, 401);
+  const login = await call('POST', '/api/auth/login', { email: 'boss@mayralab.test', password: 'Rescue-12345' });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.user.mustChangePassword, true);
+  assert.equal((await call('POST', '/api/auth/change-password', { currentPassword: 'Rescue-12345', newPassword: 'NewPass12345' }, login.body.token)).status, 200);
+  const logs = (await call('GET', '/api/audit-logs', undefined, login.body.token)).body;
+  assert.ok(logs.some((l) => l.actionType === 'PASSWORD_RESET_ON_SERVER'));
+
+  // unknown account, short password
+  assert.notEqual((await run(['nobody@test', 'Whatever123'])).code, 0);
+  assert.notEqual((await run(['boss@mayralab.test', 'short'])).code, 0);
+
+  // without the right key (e.g. from a workstation) the server refuses
+  const noKey = await call('POST', '/api/local/reset-password', { login: 'boss@mayralab.test', password: 'Hacker12345' });
+  assert.equal(noKey.status, 403);
+  const wrongKey = await fetch(BASE + '/api/local/reset-password', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Reset-Key': 'x'.repeat(64) },
+    body: JSON.stringify({ login: 'boss@mayralab.test', password: 'Hacker12345' })
+  });
+  assert.equal(wrongKey.status, 403);
+  assert.equal((await call('POST', '/api/auth/login', { email: 'boss@mayralab.test', password: 'NewPass12345' })).status, 200);
 });

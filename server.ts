@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import path from 'path';
+import fs from 'fs';
 import crypto from 'crypto';
 import compression from 'compression';
 import { GoogleGenAI } from '@google/genai';
@@ -427,7 +428,8 @@ const PUBLIC_API = new Set([
   'POST /api/mssql/toggle-simulate-offline',
   'POST /api/auth/login',
   'GET /api/agent/v1/openapi.json',
-  'GET /api/agent/v1/tools'
+  'GET /api/agent/v1/tools',
+  'POST /api/local/reset-password' // checked in the handler: this PC only + key file
 ]);
 
 app.use('/api', async (req, res, next) => {
@@ -806,6 +808,61 @@ app.delete('/api/roles/:name', (req, res) => {
   rolePermsState = next;
   roleAudit(me, 'ROLE_DELETED', name, `Admin ${me.name} deleted role '${name}'.`, 'CRITICAL');
   res.json(rolePermsState);
+});
+
+// ---------------------------------------------------------------------------
+// Password reset from the server PC itself (deploy/windows/reset-password.cjs)
+// ---------------------------------------------------------------------------
+// For when nobody can sign in as Admin. ApexWMS keeps its data in memory, so the reset must go
+// through the running service, never straight into SQL Server. Only accepted when the request
+// comes from this same computer AND carries the key that ApexWMS writes to "reset-password.key"
+// in its own folder at every start (only people signed in to Windows on the server can read it).
+const RESET_KEY_FILE = process.env.RESET_KEY_FILE || path.join(process.cwd(), 'reset-password.key');
+const resetKey = crypto.randomBytes(32).toString('hex');
+
+function writeResetKeyFile() {
+  try {
+    fs.writeFileSync(RESET_KEY_FILE, resetKey, { mode: 0o600 });
+  } catch (err: any) {
+    console.warn(`[WMS] Could not write ${RESET_KEY_FILE}; the reset-password command will not work: ${err?.message || err}`);
+  }
+}
+
+function isFromThisComputer(req: express.Request): boolean {
+  const addr = String(req.socket.remoteAddress || '');
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+// POST /api/local/reset-password  { login, password }  header X-Reset-Key
+app.post('/api/local/reset-password', (req, res) => {
+  const given = Buffer.from(String(req.headers['x-reset-key'] || ''));
+  const expected = Buffer.from(resetKey);
+  if (!isFromThisComputer(req) || given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return res.status(403).json({ error: 'Run the reset-password command on the server PC itself, in the ApexWMS folder.' });
+  }
+  const ident = String(req.body?.login || '').trim().toLowerCase();
+  const password = req.body?.password;
+  const problem = passwordProblem(password);
+  if (!ident) return res.status(400).json({ error: 'Give the e-mail (or badge code) of the account.' });
+  if (problem) return res.status(400).json({ error: problem });
+  const user = usersState.find((u) => u.email.toLowerCase() === ident || (u.badgeCode || '').toLowerCase() === ident);
+  if (!user) return res.status(404).json({ error: `No account with e-mail or badge code '${ident}'.` });
+
+  user.passwordHash = hashPassword(password);
+  user.mustChangePassword = true;
+  auditLogsState.unshift({
+    id: `AUD-${uid()}`,
+    timestamp: nowStamp(),
+    userId: user.id,
+    userName: user.name,
+    userRole: user.role,
+    actionCategory: 'ROLE_MANAGEMENT',
+    actionType: 'PASSWORD_RESET_ON_SERVER',
+    targetEntity: user.name,
+    details: `Password of ${user.name} (${user.email}) was reset with the reset-password command on the server PC. It is temporary: they must choose a new one at sign-in.`,
+    severity: 'CRITICAL'
+  } as AuditLogEntry);
+  res.json({ success: true, name: user.name, email: user.email, role: user.role });
 });
 
 // ==========================================
@@ -4273,6 +4330,7 @@ When the user asks about an item, batch, or recommendation, provide exact, actio
 
 async function startServer() {
   await initialize();
+  writeResetKeyFile();
 
   // Test-only switch (never enabled in production): make the next database write fail,
   // to prove that a failed write leaves nothing half-saved.
