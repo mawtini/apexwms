@@ -52,7 +52,7 @@ import { CsvImportModal } from './CsvImportModal';
 import { OutboundStockModal } from './OutboundStockModal';
 import { UnitPricingView } from './UnitPricingView';
 import { INITIAL_FACILITIES, INITIAL_ZONES } from '../data/initialData';
-import { SHOW_BIN_LOCATIONS, resolveBinId } from '../config/binLocations';
+import { SHOW_BIN_LOCATIONS, SHOW_STORAGE_ZONES, resolveBinId } from '../config/binLocations';
 
 interface InventoryTrackerProps {
   skus: ProductSKU[];
@@ -1479,13 +1479,13 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
         <div
           onClick={() => setActiveViewMode('facilities')}
           className="bg-white border border-slate-200 hover:border-teal-400 rounded-xl p-4 shadow-xs flex items-center justify-between cursor-pointer transition-all hover:shadow-md group"
-          title="Click to view Facilities & Zones"
+          title="Click to view Facilities"
         >
           <div>
-            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-teal-700">Facilities & Zones</p>
-            <p className="text-2xl font-bold text-teal-600 mt-1">{locations.length} <span className="text-xs text-slate-500 font-normal">Putaway Bins</span></p>
+            <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider group-hover:text-teal-700">Facilities</p>
+            <p className="text-2xl font-bold text-teal-600 mt-1">{facilities.length} <span className="text-xs text-slate-500 font-normal">{facilities.length === 1 ? 'Facility' : 'Facilities'}</span></p>
             <p className="text-xs text-teal-700 mt-1 font-medium flex items-center gap-1">
-              <span>Aisles A, B, C, D</span>
+              <span>{facilities.filter((f) => f.status === 'ACTIVE').length} active</span>
               <span className="text-[10px] bg-teal-100 text-teal-800 px-1.5 py-0.5 rounded font-mono font-bold">Manage</span>
             </p>
           </div>
@@ -1552,7 +1552,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
               }`}
             >
               <Building2 className="w-4 h-4 text-teal-300 shrink-0" />
-              <span>Facilities & Zones</span>
+              <span>Facilities</span>
             </button>
 
             <button
@@ -2857,11 +2857,11 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 </span>
                 <h3 className="font-bold text-slate-900 text-lg flex items-center space-x-2">
                   <Building2 className="w-5 h-5 text-teal-600" />
-                  <span>Facilities & Zones</span>
+                  <span>Facilities</span>
                 </h3>
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Configure facility layout, storage temperature zones, rack aisles, and individual Putaway Bin Locations for optimal FEFO putaway and picking efficiency.
+                The places where stock is kept. Every lot belongs to one facility; choose it when receiving stock, or change it in Inventory Lots &amp; BBD.
               </p>
             </div>
 
@@ -2873,6 +2873,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 <Building2 className="w-4 h-4" />
                 <span>+ Add Facility</span>
               </button>
+              {SHOW_STORAGE_ZONES && (
               <button
                 onClick={handleOpenCreateZoneModal}
                 className="flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white font-bold rounded-xl text-xs shadow-xs cursor-pointer transition-all shrink-0"
@@ -2880,6 +2881,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 <Layers className="w-4 h-4" />
                 <span>+ Add Storage Zone</span>
               </button>
+              )}
               {SHOW_BIN_LOCATIONS && (
               <button
                 onClick={handleOpenCreateLocationModal}
@@ -2926,7 +2928,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 </div>
               ) : (
                 facilities.map((fac) => {
-                  const facZonesCount = zones.filter((z) => z.facilityId === fac.id || z.facilityId === fac.code).length;
+                  const facLots = batches.filter((b) => b.facilityId === fac.id && b.quantityOnHand !== 0);
                   return (
                     <div key={fac.id} className="border border-slate-200 bg-slate-50/50 hover:bg-white rounded-xl p-4 shadow-xs transition-all space-y-3 relative group">
                       <div className="flex items-start justify-between">
@@ -2957,7 +2959,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
 
                       <div className="flex items-center justify-between pt-2 border-t border-slate-200/80">
                         <span className="text-xs text-slate-500 font-mono">
-                          <strong className="text-indigo-600 font-bold">{facZonesCount}</strong> Storage Zones
+                          <strong className="text-indigo-600 font-bold">{facLots.length}</strong> lots with stock
                         </span>
 
                         <div className="flex items-center space-x-1.5">
@@ -2986,7 +2988,8 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
             </div>
           </div>
 
-          {/* Section 2: Storage Temperature Zones Overview & Management */}
+          {/* Section 2: Storage Temperature Zones. Hidden: zones are not used (see SHOW_STORAGE_ZONES). */}
+          {SHOW_STORAGE_ZONES && (
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div>
@@ -3096,6 +3099,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
               )}
             </div>
           </div>
+          )}
 
           {/* Section 3: Putaway Bin Locations Directory.
               Hidden while bin locations are switched off (see src/config/binLocations.ts). */}

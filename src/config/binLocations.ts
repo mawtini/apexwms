@@ -15,6 +15,13 @@
  */
 export const SHOW_BIN_LOCATIONS = false;
 
+/**
+ * Storage (temperature) zone switch. The company does not use zones or aisles: stock is only
+ * tracked by facility. While false, every screen that lists, edits or groups by zone is hidden.
+ * The zone data and code are kept so the switch can be turned back on.
+ */
+export const SHOW_STORAGE_ZONES = false;
+
 /** Placeholder bin used for all stock while bin locations are hidden. */
 export const UNASSIGNED_BIN_ID = '0';
 
