@@ -503,6 +503,7 @@ export default function App() {
             skus={skus}
             batches={batches}
             locations={locations}
+            facilities={facilities}
             stockMovements={stockMovements}
             currentUser={currentUser}
             onRefresh={loadData}

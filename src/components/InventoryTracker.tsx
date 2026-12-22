@@ -2828,6 +2828,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
           batches={batches}
           locations={locations}
           zones={zones}
+          facilities={facilities}
           stockMovements={stockMovements}
           currentUser={currentUser}
           onRefresh={onRefresh}

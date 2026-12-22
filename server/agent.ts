@@ -14,6 +14,10 @@ export interface AgentContext {
   allowNegativeStock: boolean;
   /** Facility for a new lot: the given one if it exists, otherwise the first active facility. */
   resolveFacilityId: (given?: string) => string;
+  /** The facility's id for a given id, code or name; undefined if there is none. */
+  findFacilityId: (given?: string) => string | undefined;
+  /** The facility's name for a lot's facilityId. */
+  facilityName: (id?: string) => string;
   configuredSqlServer: { host: string; port: number | string; database: string } | null;
   sqlConnectionError: string | null;
   getGenAIClient: () => GoogleGenAI | null;
@@ -139,20 +143,20 @@ export const AGENT_TOOLS: AgentToolDeclaration[] = [
   },
   {
     name: 'receive_stock',
-    description: 'Receive new inbound stock into the warehouse, creating a new lot/batch in the designated location.',
+    description: 'Receive new inbound stock into the warehouse, creating a new lot/batch in a facility.',
     parameters: {
       type: 'object',
       properties: {
         sku: { type: 'string', description: 'Product SKU code' },
         batchNo: { type: 'string', description: 'Manufacturer batch or lot number' },
         quantity: { type: 'number', description: 'Quantity in cartons / units received' },
-        locationId: { type: 'string', description: 'Destination location ID (e.g. A-01-01)' },
+        facility: { type: 'string', description: 'Facility code or name (optional; default: the first active facility)' },
         bestBeforeDate: { type: 'string', description: 'Best before / expiry date (YYYY-MM-DD)' },
         manufactureDate: { type: 'string', description: 'Manufacture date (YYYY-MM-DD)' },
         supplier: { type: 'string', description: 'Supplier name or vendor code' },
         unitCost: { type: 'number', description: 'Unit cost per item/carton' }
       },
-      required: ['sku', 'batchNo', 'quantity', 'locationId', 'bestBeforeDate']
+      required: ['sku', 'batchNo', 'quantity', 'bestBeforeDate']
     }
   },
   {
@@ -309,8 +313,7 @@ export async function executeAgentTool(
           batchNo: b.batchNo,
           quantityOnHand: b.quantityOnHand,
           status: b.status,
-          locationId: b.locationId,
-          locationName: loc ? `Aisle ${loc.aisle}, Rack ${loc.rack}-${loc.shelf} (${loc.zone})` : b.locationId,
+          facility: ctx.facilityName(b.facilityId),
           bestBeforeDate: b.bestBeforeDate,
           daysUntilExpiry: days,
           supplier: b.supplier,
@@ -354,8 +357,7 @@ export async function executeAgentTool(
             quantityOnHand: b.quantityOnHand,
             bestBeforeDate: b.bestBeforeDate,
             daysUntilExpiry: days,
-            locationId: b.locationId,
-            locationZone: loc?.zone || 'General',
+            facility: ctx.facilityName(b.facilityId),
             fefoPriority: days <= 0 ? 'EXPIRED' : days <= 14 ? 'CRITICAL' : days <= 30 ? 'HIGH' : 'NORMAL'
           };
         })
@@ -381,7 +383,7 @@ export async function executeAgentTool(
           sku: b.sku,
           itemName: b.itemName,
           quantityOnHand: b.quantityOnHand,
-          locationId: b.locationId,
+          facility: ctx.facilityName(b.facilityId),
           quarantineReason: b.notes || 'Under QA hold',
           receivedAt: b.receivedAt,
           supplier: b.supplier
@@ -527,8 +529,11 @@ export async function executeAgentTool(
       const { sku: skuCode, batchNo, quantity, bestBeforeDate, manufactureDate, supplier, unitCost } = params;
       // While bin locations are hidden, stock always goes to the placeholder bin (see src/config/binLocations.ts).
       const locationId = resolveBinId(params.locationId);
-      if (!skuCode || !batchNo || !quantity || !locationId || !bestBeforeDate) {
-        return { success: false, error: 'Missing required parameters: sku, batchNo, quantity, locationId, bestBeforeDate' };
+      if (!skuCode || !batchNo || !quantity || !bestBeforeDate) {
+        return { success: false, error: 'Missing required parameters: sku, batchNo, quantity, bestBeforeDate' };
+      }
+      if (params.facility && !ctx.findFacilityId(String(params.facility))) {
+        return { success: false, error: `Facility '${params.facility}' not found` };
       }
       const qtyNum = Number(quantity);
       if (isNaN(qtyNum) || qtyNum <= 0) return { success: false, error: 'Quantity must be a positive number' };
@@ -553,7 +558,7 @@ export async function executeAgentTool(
           bestBeforeDate: String(bestBeforeDate),
           manufactureDate: manufactureDate ? String(manufactureDate) : nowStamp().slice(0, 10),
           locationId: String(locationId),
-          facilityId: ctx.resolveFacilityId(),
+          facilityId: ctx.resolveFacilityId(params.facility ? String(params.facility) : undefined),
           status: 'ACTIVE',
           receivedAt: nowStamp(),
           supplier: supplier ? String(supplier) : 'External AI Agent Supplier'
@@ -595,7 +600,7 @@ export async function executeAgentTool(
           sku: batch.sku,
           quantityReceived: qtyNum,
           totalQuantityOnHand: batch.quantityOnHand,
-          locationId: batch.locationId,
+          facility: ctx.facilityName(batch.facilityId),
           bestBeforeDate: batch.bestBeforeDate
         }
       };

@@ -96,7 +96,7 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
         details: [
           { label: 'SKU', val: foundBatch.sku },
           { label: 'Best Before Date (BBD)', val: foundBatch.bestBeforeDate },
-          { label: 'Current Location', val: foundBatch.locationId },
+          { label: 'Facility', val: facilities.find((f) => f.id === foundBatch.facilityId)?.name || '-' },
           { label: 'Qty On Hand', val: `${foundBatch.quantityOnHand} units` },
           { label: 'Supplier', val: foundBatch.supplier },
           { label: 'Status', val: foundBatch.status }
@@ -105,8 +105,8 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
       return;
     }
 
-    // Try matching Location ID
-    const foundLoc = locations.find((l) => l.id.toLowerCase() === code.toLowerCase());
+    // Try matching Location ID (only while bin locations are in use)
+    const foundLoc = SHOW_BIN_LOCATIONS ? locations.find((l) => l.id.toLowerCase() === code.toLowerCase()) : undefined;
     if (foundLoc) {
       const bInLoc = batches.filter((b) => b.locationId === foundLoc.id);
       setScanResult({
@@ -135,7 +135,13 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
         details: [
           { label: 'Category', val: foundSku.category },
           { label: 'Barcode', val: foundSku.barcode },
-          { label: 'Storage Zone', val: foundSku.storageZone },
+          {
+            label: 'Facilities',
+            val:
+              Array.from(new Set(sBatches.filter((b) => b.quantityOnHand !== 0).map((b) => b.facilityId as string | undefined)))
+                .map((id) => facilities.find((f) => f.id === id)?.name || '-')
+                .join(', ') || 'No stock'
+          },
           { label: 'Active Lots', val: `${sBatches.length} lots in warehouse` }
         ]
       });

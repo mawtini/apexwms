@@ -209,7 +209,7 @@ const AiAgentApiAdminView: React.FC<AiAgentApiViewProps> = ({ currentUser }) => 
         sample = { locationIds: 'A-01-01, A-02-03, B-01-02' };
         break;
       case 'execute_sql_query':
-        sample = { query: 'SELECT TOP 10 SKU, ItemName, StorageZone FROM dbo.Inventory' };
+        sample = { query: 'SELECT TOP 10 SKU, ItemName, Category FROM dbo.Inventory' };
         break;
       default:
         sample = {};

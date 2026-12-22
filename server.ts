@@ -4233,6 +4233,8 @@ function getAgentContext(): AgentContext {
     auditLogs: auditLogsState,
     allowNegativeStock,
     resolveFacilityId,
+    findFacilityId: (given?: string) => findFacility(given)?.id,
+    facilityName: (id?: string) => facilitiesState.find((f) => f.id === id)?.name || 'No facility',
     configuredSqlServer,
     sqlConnectionError,
     getGenAIClient,
