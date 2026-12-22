@@ -29,7 +29,7 @@ import {
   ExternalLink,
   Bot
 } from 'lucide-react';
-import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
+import { UserProfile, UserRole, WmsPermission, hasPermission, roleColor } from '../types/roles';
 import { pingMssqlBackend, toggleSimulateMssqlOffline, MssqlPingStatus } from '../services/api';
 import { TAB_THEME, WmsTab } from '../config/tabTheme';
 
@@ -46,7 +46,9 @@ const mainTabs: MenuTab[] = [
   { id: 'salesOrders', label: 'Sales Orders', icon: ShoppingBag },
   { id: 'reports', label: 'Reports', icon: BarChart3 },
   { id: 'traceability', label: 'Traceability', icon: History },
-  { id: 'route', label: 'Routes', icon: Route },
+  // Routes (pick-walk planning between aisles and bins) is hidden: the company does not use aisles or bins.
+  // The page is kept in the code (RouteOptimizerView); add this line back to show it again:
+  // { id: 'route', label: 'Routes', icon: Route },
   { id: 'mssql', label: 'MS SQL', icon: Database },
   { id: 'agentApi', label: 'AI Agent API', icon: Bot },
 ];
@@ -101,6 +103,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   customRolePermissions
 }) => {
   const canUseSqlConsole = hasPermission(currentUser.role, 'mssql:console', customRolePermissions);
+  const canUseAgentApi = currentUser.role === 'Admin';
   const [showUserDropdown, setShowUserDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
@@ -212,15 +215,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                     {currentUser.name.split(' ').map((n) => n[0]).join('').slice(0, 2).toUpperCase()}
                   </div>
                   <span className="font-bold text-slate-800 hidden md:inline">{currentUser.name}</span>
-                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-extrabold ${
-                    currentUser.role === 'Admin'
-                      ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                      : currentUser.role === 'Warehouse Manager'
-                      ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                      : currentUser.role === 'Picker'
-                      ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                      : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                  }`}>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono font-extrabold ${roleColor(currentUser.role).badge}`}>
                     {currentUser.role}
                   </span>
                   <ChevronDown className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${showUserDropdown ? 'rotate-180' : ''}`} />
@@ -266,6 +261,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <span>Switch Account / RBAC Roles</span>
                       </button>
 
+                      {canUseAgentApi && (
                       <button
                         onClick={() => {
                           setShowUserDropdown(false);
@@ -276,6 +272,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                         <Bot className="w-4 h-4 text-purple-600" />
                         <span>AI Agent API & Tools</span>
                       </button>
+                      )}
                     </div>
 
                     <div className="pt-1 border-t border-slate-100 px-1">
@@ -587,9 +584,12 @@ export const Navbar: React.FC<NavbarProps> = ({
                   )}
 
                   {tab.id === 'agentApi' && (
-                    <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
-                      v1
-                    </span>
+                    <>
+                      <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 text-purple-700 border border-purple-200">
+                        v1
+                      </span>
+                      {!canUseAgentApi && <Lock className="w-3.5 h-3.5 text-amber-500" />}
+                    </>
                   )}
                 </button>
               );

@@ -12,8 +12,9 @@ import { AiAdvisorModal } from './components/AiAdvisorModal';
 import { RoleManagementModal } from './components/RoleManagementModal';
 import { UserProfileModal } from './components/UserProfileModal';
 import { LoginModal } from './components/LoginModal';
+import { ForcePasswordChange } from './components/ForcePasswordChange';
 import { DataBackupModal } from './components/DataBackupModal';
-import { fetchInventory, fetchOrders, fetchAuditLogs, createAuditLogEntry, fetchUsers, createUser, updateUserProfile, deleteUser, fetchMe, saveRolePermissions, fetchSettings, saveSettings, RolePermissionMap } from './services/api';
+import { fetchInventory, fetchOrders, fetchAuditLogs, createAuditLogEntry, fetchUsers, createUser, updateUserProfile, deleteUser, fetchMe, saveRolePermissions, createRole, renameRole, deleteRole, fetchSettings, saveSettings, RolePermissionMap } from './services/api';
 import { AUTH_EXPIRED_EVENT, getToken, setToken } from './services/http';
 import { ProductSKU, Location, Batch, PickOrder, StockMovement, AuditLogEntry, AuditCategory, WarehouseFacility, StorageZone } from './types/wms';
 import { UserProfile, UserRole, WmsPermission, ROLE_DEFINITIONS } from './types/roles';
@@ -27,7 +28,7 @@ export default function App() {
   const [showBackupModal, setShowBackupModal] = useState(false);
 
   // Who is signed in. Nothing is shown until the server has accepted a login.
-  const SIGNED_OUT_USER: UserProfile = { id: '', name: '', email: '', role: 'Picker', department: '', shift: '', badgeCode: '' };
+  const SIGNED_OUT_USER: UserProfile = { id: '', name: '', email: '', role: '', department: '', shift: '', badgeCode: '' };
   const [usersList, setUsersList] = useState<UserProfile[]>([]);
   const [currentUser, setCurrentUser] = useState<UserProfile>(SIGNED_OUT_USER);
   const [isLoggedIn, setIsLoggedIn] = useState<boolean>(false);
@@ -38,12 +39,8 @@ export default function App() {
   const [showUserProfileModal, setShowUserProfileModal] = useState<boolean>(false);
 
   // Role permission matrix: stored on the server so every computer follows the same rules.
-  const defaultPermissionMap = (): Record<UserRole, WmsPermission[]> => ({
-    Admin: [...ROLE_DEFINITIONS.Admin.permissions],
-    'Warehouse Manager': [...ROLE_DEFINITIONS['Warehouse Manager'].permissions],
-    Picker: [...ROLE_DEFINITIONS.Picker.permissions],
-    Receiver: [...ROLE_DEFINITIONS.Receiver.permissions]
-  });
+  const defaultPermissionMap = (): Record<UserRole, WmsPermission[]> =>
+    Object.fromEntries(Object.entries(ROLE_DEFINITIONS).map(([role, def]) => [role, [...def.permissions]]));
   const [customRolePermissions, setCustomRolePermissions] = useState<Record<UserRole, WmsPermission[]>>(defaultPermissionMap);
 
   const pushRolePermissions = async (next: RolePermissionMap) => {
@@ -53,7 +50,7 @@ export default function App() {
     } catch (err: any) {
       alert(`Could not save role permissions: ${err.message}`);
       const me = await fetchMe();
-      if (me) setCustomRolePermissions({ ...defaultPermissionMap(), ...me.rolePermissions });
+      if (me) setCustomRolePermissions(me.rolePermissions);
     }
   };
 
@@ -71,13 +68,35 @@ export default function App() {
     );
   };
 
+  // Add / rename / delete roles (Admin only; the server checks too and writes the audit log).
+  // Errors are shown by the matrix form.
+  const handleCreateRole = async (name: string) => {
+    setCustomRolePermissions(await createRole(name));
+  };
+  const handleRenameRole = async (oldName: UserRole, newName: string) => {
+    const next = await renameRole(oldName, newName);
+    setCustomRolePermissions(next);
+    const finalName = Object.keys(next).find((r) => r.toLowerCase() === newName.trim().toLowerCase()) || newName.trim();
+    setUsersList((prev) => prev.map((u) => (u.role === oldName ? { ...u, role: finalName } : u)));
+  };
+  const handleDeleteRole = async (name: UserRole) => {
+    setCustomRolePermissions(await deleteRole(name));
+  };
+
+  // Reset: the standard roles (Admin, Warehouse, QA, Operation) get their default permissions back.
+  // Roles an Admin added keep their permissions.
   const handleResetRolePermissions = () => {
-    pushRolePermissions(defaultPermissionMap());
+    const defaults = defaultPermissionMap();
+    pushRolePermissions(
+      Object.fromEntries(
+        Object.entries(customRolePermissions).map(([role, perms]): [UserRole, WmsPermission[]] => [role, defaults[role] ? [...defaults[role]] : (perms as WmsPermission[])])
+      )
+    );
     logAuditActivity(
       'ROLE_MANAGEMENT',
       'RESET_PERMISSIONS_MATRIX',
       'ROLE_DEFINITIONS',
-      `Admin ${currentUser.name} RESET Role Permission Security Matrix to factory default definitions.`,
+      `Admin ${currentUser.name} RESET the standard roles (Admin, Warehouse, QA, Operation) to their default permissions.`,
       'CRITICAL'
     );
   };
@@ -211,7 +230,7 @@ export default function App() {
         const me = await fetchMe();
         if (me) {
           setCurrentUser(me.user);
-          setCustomRolePermissions({ ...defaultPermissionMap(), ...me.rolePermissions });
+          setCustomRolePermissions(me.rolePermissions);
           setIsLoggedIn(true);
         } else {
           setToken('');
@@ -233,14 +252,15 @@ export default function App() {
   }, []);
 
   // Load data after signing in, and refresh regularly so changes made on other computers appear.
+  // Not while the person still has to replace a temporary password (the server refuses until then).
   useEffect(() => {
-    if (!isLoggedIn) return;
+    if (!isLoggedIn || currentUser.mustChangePassword) return;
     loadData();
     const timer = setInterval(() => {
       if (document.visibilityState === 'visible') loadData();
     }, 20000);
     return () => clearInterval(timer);
-  }, [isLoggedIn]);
+  }, [isLoggedIn, currentUser.mustChangePassword]);
 
   const logAuditActivity = (
     actionCategory: AuditCategory,
@@ -287,7 +307,7 @@ export default function App() {
 
   const handleLogin = (user: UserProfile, rolePermissions: RolePermissionMap) => {
     setCurrentUser(user);
-    setCustomRolePermissions({ ...defaultPermissionMap(), ...rolePermissions });
+    setCustomRolePermissions(rolePermissions);
     setLoginNotice('');
     setIsLoggedIn(true);
   };
@@ -394,6 +414,20 @@ export default function App() {
     return <LoginModal isOpen={true} onLogin={handleLogin} prefillEmail={loginPrefill} notice={loginNotice} />;
   }
 
+  // Temporary password: the person must choose their own before using ApexWMS.
+  if (currentUser.mustChangePassword) {
+    return (
+      <ForcePasswordChange
+        user={currentUser}
+        onLogout={handleLogout}
+        onDone={async () => {
+          const me = await fetchMe();
+          setCurrentUser(me ? me.user : { ...currentUser, mustChangePassword: false });
+        }}
+      />
+    );
+  }
+
   return (
     <div className={`min-h-screen ${TAB_THEME[activeTab].pageTint} transition-colors duration-200 text-slate-900 flex flex-col font-sans antialiased selection:bg-indigo-600 selection:text-white`}>
       {serverDown && (
@@ -469,6 +503,7 @@ export default function App() {
             skus={skus}
             batches={batches}
             locations={locations}
+            facilities={facilities}
             stockMovements={stockMovements}
             currentUser={currentUser}
             onRefresh={loadData}
@@ -524,6 +559,7 @@ export default function App() {
             onRefresh={loadData}
             onOpenRoleModal={() => setShowRoleModal(true)}
             customRolePermissions={customRolePermissions}
+            facilities={facilities}
           />
         )}
 
@@ -561,6 +597,9 @@ export default function App() {
         customRolePermissions={customRolePermissions}
         onToggleRolePermission={handleToggleRolePermission}
         onResetRolePermissions={handleResetRolePermissions}
+        onCreateRole={currentUser.role === 'Admin' ? handleCreateRole : undefined}
+        onRenameRole={currentUser.role === 'Admin' ? handleRenameRole : undefined}
+        onDeleteRole={currentUser.role === 'Admin' ? handleDeleteRole : undefined}
       />
 
       {/* User Profile Information Modal */}

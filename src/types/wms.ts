@@ -49,7 +49,8 @@ export interface Batch {
   manufactureDate: string; // YYYY-MM-DD
   bestBeforeDate: string; // YYYY-MM-DD (BBD / Expiry)
   supplier: string;
-  locationId: string;
+  locationId: string; // hidden placeholder bin "0" (bins are not used)
+  facilityId?: string; // facility the lot is stored in (WarehouseFacility.id)
   quantityOnHand: number;
   quantityAllocated: number;
   quantityAvailable: number;

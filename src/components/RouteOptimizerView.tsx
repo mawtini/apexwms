@@ -53,7 +53,7 @@ export const RouteOptimizerView: React.FC<RouteOptimizerViewProps> = ({
 
   const handleRunOptimization = () => {
     if (!canManageOrders && !canPickOrders) {
-      setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks order permission. Only Picker, Warehouse Manager, or Admin can optimize or execute pick walks.`);
+      setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks order permission. Ask an Admin to grant it in the Role Permissions Matrix.`);
       return;
     }
     setPermissionWarning(null);
@@ -67,7 +67,7 @@ export const RouteOptimizerView: React.FC<RouteOptimizerViewProps> = ({
 
   const handleStartPickWalk = () => {
     if (!canPickOrders) {
-      setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks 'orders:pick' permission. Only Picker, Warehouse Manager, or Admin can perform pick walks.`);
+      setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks 'orders:pick' permission. Ask an Admin to grant it in the Role Permissions Matrix.`);
       return;
     }
     setPermissionWarning(null);

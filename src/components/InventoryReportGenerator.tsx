@@ -27,16 +27,17 @@ import {
   Truck,
   ShoppingCart
 } from 'lucide-react';
-import { Batch, Location, ProductSKU, StockMovement, ZoneType, StorageZone } from '../types/wms';
+import { Batch, Location, ProductSKU, StockMovement, ZoneType, StorageZone, WarehouseFacility } from '../types/wms';
 import { UserProfile } from '../types/roles';
 import { INITIAL_ZONES } from '../data/initialData';
-import { SHOW_BIN_LOCATIONS } from '../config/binLocations';
+import { SHOW_BIN_LOCATIONS, SHOW_STORAGE_ZONES } from '../config/binLocations';
 
 interface InventoryReportGeneratorProps {
   skus: ProductSKU[];
   batches: Batch[];
   locations: Location[];
   zones?: StorageZone[];
+  facilities?: WarehouseFacility[];
   stockMovements: StockMovement[];
   currentUser: UserProfile;
   onRefresh?: () => void;
@@ -92,6 +93,7 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
   batches,
   locations,
   zones,
+  facilities = [],
   stockMovements,
   currentUser,
   onRefresh,
@@ -110,7 +112,10 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
 
   // Dimensional Filters
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  // Holds a facility id while storage zones are switched off (SHOW_STORAGE_ZONES), else a zone code.
   const [selectedZone, setSelectedZone] = useState<string>('ALL');
+  const byFacility = !SHOW_STORAGE_ZONES;
+  const facilityName = (id?: string) => facilities.find((f) => f.id === id)?.name || '-';
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL');
   const [selectedExpiryRisk, setSelectedExpiryRisk] = useState<string>('ALL');
   const [selectedSupplier, setSelectedSupplier] = useState<string>('ALL');
@@ -246,7 +251,9 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
     return templateBatches.filter((b) => {
       const skuObj = skus.find((s) => s.sku === b.sku);
       const category = skuObj?.category || 'General';
-      const zone = skuObj?.storageZone || locations.find((l) => l.id === b.locationId)?.zone || 'DRY';
+      const zone = byFacility
+        ? b.facilityId
+        : skuObj?.storageZone || locations.find((l) => l.id === b.locationId)?.zone || 'DRY';
       const expiryRisk = getExpiryAlertLevel(b.bestBeforeDate);
 
       // Category match
@@ -267,7 +274,7 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
           b.batchNo.toLowerCase().includes(q) ||
           b.sku.toLowerCase().includes(q) ||
           b.itemName.toLowerCase().includes(q) ||
-          b.locationId.toLowerCase().includes(q) ||
+          (byFacility ? facilityName(b.facilityId) : b.locationId).toLowerCase().includes(q) ||
           b.supplier.toLowerCase().includes(q);
         if (!matches) return false;
       }
@@ -293,6 +300,7 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
     templateBatches,
     skus,
     locations,
+    facilities,
     selectedCategory,
     selectedZone,
     selectedStatus,
@@ -342,7 +350,12 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
       }
 
       if (selectedCategory !== 'ALL' && sku.category !== selectedCategory) return false;
-      if (selectedZone !== 'ALL' && sku.storageZone !== selectedZone) return false;
+      if (selectedZone !== 'ALL') {
+        const inGroup = byFacility
+          ? batches.some((b) => b.sku === sku.sku && b.facilityId === selectedZone && (b.quantityOnHand || 0) !== 0)
+          : sku.storageZone === selectedZone;
+        if (!inGroup) return false;
+      }
 
       if (searchQuery.trim() !== '') {
         const q = searchQuery.toLowerCase();
@@ -355,7 +368,7 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
 
       return true;
     });
-  }, [skus, skuStockMap, selectedCategory, selectedZone, selectedStatus, searchQuery, reportType]);
+  }, [skus, skuStockMap, batches, facilities, selectedCategory, selectedZone, selectedStatus, searchQuery, reportType]);
 
   // Report Metrics Summary
   const metrics = useMemo(() => {
@@ -459,7 +472,7 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
         'SKU',
         'Item Name',
         'Category',
-        'Bin Location',
+        SHOW_BIN_LOCATIONS ? 'Bin Location' : 'Facility',
         'Quantity On Hand',
         'Unit Price ($)',
         'Total Value ($)',
@@ -483,7 +496,7 @@ export const InventoryReportGenerator: React.FC<InventoryReportGeneratorProps> =
           b.sku,
           `"${b.itemName}"`,
           `"${cat}"`,
-          b.locationId,
+          SHOW_BIN_LOCATIONS ? b.locationId : `"${facilityName(b.facilityId)}"`,
           String(b.quantityOnHand),
           price === undefined ? 'NOT SET' : price.toFixed(2),
           val,
@@ -641,7 +654,7 @@ CONFIDENTIAL • APEX WMS ENTERPRISE ENGINE
           : reportType === 'FEFO_EXPIRY'
           ? [['Lots', String(metrics.totalLots)], ['Critical (<14d) / Expired', String(metrics.criticalAlerts)], ['Expiring Soon (≤30d)', String(metrics.expiringSoon)], ['Avg Days to Expiry', String(metrics.avgDaysToExpiry)]]
           : [['Lots', String(metrics.totalLots)], ['Units On Hand', metrics.totalUnits.toLocaleString()], ['Total Valuation', money(metrics.totalValue)], ['Lots Without Price', String(metrics.unpricedLots)]];
-      head = ['Batch No', 'SKU', 'Item Name', 'Category', ...(SHOW_BIN_LOCATIONS ? ['Bin'] : []), 'Qty', 'Unit Price', 'Total Value', 'Best Before', 'Days Left', 'Status / Risk'];
+      head = ['Batch No', 'SKU', 'Item Name', 'Category', SHOW_BIN_LOCATIONS ? 'Bin' : 'Facility', 'Qty', 'Unit Price', 'Total Value', 'Best Before', 'Days Left', 'Status / Risk'];
       const off = SHOW_BIN_LOCATIONS ? 1 : 0;
       numericCols = new Set([4 + off, 5 + off, 6 + off, 8 + off]);
       rows = sortedBatches.map((b) => {
@@ -656,7 +669,7 @@ CONFIDENTIAL • APEX WMS ENTERPRISE ENGINE
           b.sku,
           b.itemName,
           skuObj?.category || 'General',
-          ...(SHOW_BIN_LOCATIONS ? [b.locationId] : []),
+          SHOW_BIN_LOCATIONS ? b.locationId : facilityName(b.facilityId),
           `${(b.quantityOnHand || 0).toLocaleString()} ${skuObj?.unit || ''}`.trim(),
           price === undefined ? 'Not set' : price.toFixed(2),
           price === undefined ? 'Not set' : money(valueOf(b)),
@@ -669,7 +682,7 @@ CONFIDENTIAL • APEX WMS ENTERPRISE ENGINE
 
     const filters = [
       selectedCategory !== 'ALL' && `Category: ${selectedCategory}`,
-      selectedZone !== 'ALL' && `Zone: ${selectedZone}`,
+      selectedZone !== 'ALL' && (byFacility ? `Facility: ${facilityName(selectedZone)}` : `Zone: ${selectedZone}`),
       selectedStatus !== 'ALL' && `Status: ${selectedStatus}`,
       selectedExpiryRisk !== 'ALL' && `Expiry risk: ${selectedExpiryRisk}`,
       selectedSupplier !== 'ALL' && `Supplier: ${selectedSupplier}`,
@@ -1002,7 +1015,7 @@ CONFIDENTIAL • APEX WMS ENTERPRISE ENGINE
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
-                placeholder="Search SKU, Batch, Bin, Item..."
+                placeholder={byFacility ? 'Search SKU, Batch, Facility, Item...' : 'Search SKU, Batch, Bin, Item...'}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:border-blue-500"
@@ -1032,12 +1045,18 @@ CONFIDENTIAL • APEX WMS ENTERPRISE ENGINE
                 onChange={(e) => setSelectedZone(e.target.value)}
                 className="w-full bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-blue-500 cursor-pointer"
               >
-                <option value="ALL">All Storage Zones</option>
-                {(zones && zones.length > 0 ? zones : INITIAL_ZONES).map((z) => (
-                  <option key={z.code} value={z.code}>
-                    {z.icon ? `${z.icon} ` : ''}{z.title || z.code}
-                  </option>
-                ))}
+                <option value="ALL">{byFacility ? 'All Facilities' : 'All Storage Zones'}</option>
+                {byFacility
+                  ? facilities.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.name}
+                      </option>
+                    ))
+                  : (zones && zones.length > 0 ? zones : INITIAL_ZONES).map((z) => (
+                      <option key={z.code} value={z.code}>
+                        {z.icon ? `${z.icon} ` : ''}{z.title || z.code}
+                      </option>
+                    ))}
               </select>
             </div>
 
@@ -1198,7 +1217,7 @@ CONFIDENTIAL • APEX WMS ENTERPRISE ENGINE
                       Batch / SKU
                     </th>
                     <th className="py-3 px-4">Item Name & Category</th>
-                    {SHOW_BIN_LOCATIONS && <th className="py-3 px-4">Bin Location</th>}
+                    <th className="py-3 px-4">{SHOW_BIN_LOCATIONS ? 'Bin Location' : 'Facility'}</th>
                     <th className="py-3 px-4 text-right cursor-pointer" onClick={() => handleSort('qty')}>
                       Quantity
                     </th>
@@ -1231,11 +1250,9 @@ CONFIDENTIAL • APEX WMS ENTERPRISE ENGINE
                           <div className="text-[11px] text-slate-500">{skuObj?.category || 'General'}</div>
                         </td>
 
-                        {SHOW_BIN_LOCATIONS && (
-                          <td className="py-3 px-4 font-mono font-bold text-slate-800">
-                            {batch.locationId}
-                          </td>
-                        )}
+                        <td className="py-3 px-4 font-semibold text-slate-800">
+                          {SHOW_BIN_LOCATIONS ? batch.locationId : facilityName(batch.facilityId)}
+                        </td>
 
                         <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">
                           {batch.quantityOnHand.toLocaleString()} <span className="text-[10px] text-slate-500 font-normal">{skuObj?.unit || 'units'}</span>
@@ -1410,7 +1427,7 @@ CONFIDENTIAL • APEX WMS ENTERPRISE ENGINE
 
                         <td className="py-3 px-4">
                           <div className="font-bold text-slate-900">{sku.name}</div>
-                          <div className="text-[11px] text-slate-500">{sku.category} • {sku.storageZone}</div>
+                          <div className="text-[11px] text-slate-500">{sku.category}{byFacility ? '' : ` • ${sku.storageZone}`}</div>
                         </td>
 
                         <td className="py-3 px-4 text-right font-mono font-bold text-slate-900">

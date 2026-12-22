@@ -49,13 +49,13 @@ test('deletes and edits survive a restart', async () => {
   const store = new MemoryStore();
   await store.init();
   let { p, state } = await open(store);
-  state.users.push({ id: 'U1', name: 'a', email: 'a@x', role: 'Admin' }, { id: 'U2', name: 'b', email: 'b@x', role: 'Picker' });
+  state.users.push({ id: 'U1', name: 'a', email: 'a@x', role: 'Admin' }, { id: 'U2', name: 'b', email: 'b@x', role: 'QA' });
   await p.commit(state);
   state.users = state.users.filter((u: any) => u.id !== 'U1');
-  state.users[0].role = 'Receiver';
+  state.users[0].role = 'Operation';
   await p.commit(state);
   const again = await open(store);
-  assert.deepEqual(again.state.users.map((u: any) => [u.id, u.role]), [['U2', 'Receiver']]);
+  assert.deepEqual(again.state.users.map((u: any) => [u.id, u.role]), [['U2', 'Operation']]);
 });
 
 test('a failed write marks nothing as saved, so the next commit retries it', async () => {

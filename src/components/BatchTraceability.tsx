@@ -260,7 +260,7 @@ export const BatchTraceability: React.FC<BatchTraceabilityProps> = ({
   const handleOpenQuarantineModal = (batchToQuarantine?: Batch) => {
     if (!canManageQuarantine) {
       setPermissionWarning(
-        `Role Security Guard: Active role '${currentUser.role}' lacks 'quarantine:manage' permission. Only Warehouse Manager or Admin can trigger batch recalls or release quarantines.`
+        `Role Security Guard: Active role '${currentUser.role}' lacks 'quarantine:manage' permission. Ask an Admin to grant it in the Role Permissions Matrix.`
       );
       return;
     }

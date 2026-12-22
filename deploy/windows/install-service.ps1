@@ -30,7 +30,7 @@ if (-not (Test-Path (Join-Path $here ".env"))) { throw "The file .env is missing
 New-Item -ItemType Directory -Force $InstallDir | Out-Null
 Copy-Item (Join-Path $here "server.cjs") $InstallDir -Force
 Copy-Item (Join-Path $here ".env") $InstallDir -Force
-foreach ($f in "start-service.bat", "backup-database.bat", "02-backup-database.sql") {
+foreach ($f in "start-service.bat", "backup-database.bat", "02-backup-database.sql", "reset-password.cjs") {
     if (Test-Path (Join-Path $here $f)) { Copy-Item (Join-Path $here $f) $InstallDir -Force }
 }
 

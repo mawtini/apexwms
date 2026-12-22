@@ -20,6 +20,7 @@ export async function receiveInboundStock(data: {
   bestBeforeDate: string;
   supplier: string;
   locationId: string;
+  facilityId?: string;
   quantity: number;
   unitCost?: number;
   category?: string;
@@ -32,6 +33,20 @@ export async function receiveInboundStock(data: {
   if (!res.ok) {
     const err = await res.json();
     throw new Error(err.error || 'Receiving failed');
+  }
+  return await res.json();
+}
+
+/** Move a whole lot to another facility. */
+export async function moveLotToFacility(batchId: string, facilityId: string) {
+  const res = await apiFetch('/api/inventory/lot-facility', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ batchId, facilityId })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || 'Could not change the facility');
   }
   return await res.json();
 }
@@ -916,6 +931,35 @@ export async function saveRolePermissions(map: RolePermissionMap): Promise<RoleP
     body: JSON.stringify(map)
   });
   if (!res.ok) throw new Error(await errorText(res, 'Could not save role permissions.'));
+  return res.json();
+}
+
+/** Add a role (Admin only). Returns the new full role list with permissions. */
+export async function createRole(name: string): Promise<RolePermissionMap> {
+  const res = await apiFetch('/api/roles', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name })
+  });
+  if (!res.ok) throw new Error(await errorText(res, 'Could not add the role.'));
+  return res.json();
+}
+
+/** Rename a role (Admin only). Users with the role move to the new name. */
+export async function renameRole(oldName: string, newName: string): Promise<RolePermissionMap> {
+  const res = await apiFetch(`/api/roles/${encodeURIComponent(oldName)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ newName })
+  });
+  if (!res.ok) throw new Error(await errorText(res, 'Could not rename the role.'));
+  return res.json();
+}
+
+/** Delete a role that no user has (Admin only). */
+export async function deleteRole(name: string): Promise<RolePermissionMap> {
+  const res = await apiFetch(`/api/roles/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error(await errorText(res, 'Could not delete the role.'));
   return res.json();
 }
 

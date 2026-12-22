@@ -21,6 +21,14 @@ async function api(method, path, body, tok = token) {
   try { json = await res.json(); } catch {}
   return { status: res.status, body: json };
 }
+
+// New users get a temporary password. Sign in once and replace it (then set it back), so later
+// checks test the role and not the "choose a new password" block.
+const activate = async (email, pw, callFn) => {
+  const t = (await callFn('POST', '/api/auth/login', { email, password: pw }, '')).body.token;
+  assert.equal((await callFn('POST', '/api/auth/change-password', { currentPassword: pw, newPassword: pw + 'Tmp' }, t)).status, 200);
+  assert.equal((await callFn('POST', '/api/auth/change-password', { currentPassword: pw + 'Tmp', newPassword: pw }, t)).status, 200);
+};
 const inv = async () => (await api('GET', '/api/inventory')).body;
 const batchOf = async (batchNo, s) => (await inv()).batches.find((b) => b.batchNo === batchNo && (!s || b.sku === s));
 
@@ -68,9 +76,10 @@ test('users never expose password hashes', async () => {
 });
 test('roles are enforced on the server', async () => {
   // create a Picker and sign in as them
-  const created = await api('POST', '/api/users', { name: 'Pat Picker', email: 'pat@test.local', role: 'Picker', password: 'Picker12345' });
+  const created = await api('POST', '/api/users', { name: 'Pat Picker', email: 'pat@test.local', role: 'QA', password: 'Picker12345' });
   assert.equal(created.status, 200, JSON.stringify(created.body));
-  assert.equal((await api('POST', '/api/users', { name: 'x', email: 'weak@test.local', role: 'Picker', password: 'short' })).status, 400);
+  await activate('pat@test.local', 'Picker12345', api);
+  assert.equal((await api('POST', '/api/users', { name: 'x', email: 'weak@test.local', role: 'QA', password: 'short' })).status, 400);
   const pick = await api('POST', '/api/auth/login', { email: 'pat@test.local', password: 'Picker12345' }, '');
   assert.equal(pick.status, 200);
   const pt = pick.body.token;
@@ -278,8 +287,9 @@ test('route optimizer uses on-hand stock, only the remaining quantity, and repor
 // ------------------------------------------------------------------ negative stock (Admin tick)
 test('NEG allow-negative-stock is off by default and only an Admin can change it', async () => {
   assert.equal((await api('GET', '/api/settings')).body.allowNegativeStock, false);
-  const made = await api('POST', '/api/users', { name: 'Nina Picker', email: 'nina@test.local', role: 'Picker', password: 'Picker12345' });
+  const made = await api('POST', '/api/users', { name: 'Nina Picker', email: 'nina@test.local', role: 'QA', password: 'Picker12345' });
   assert.equal(made.status, 200, JSON.stringify(made.body));
+  await activate('nina@test.local', 'Picker12345', api);
   const pt = (await api('POST', '/api/auth/login', { email: 'nina@test.local', password: 'Picker12345' }, '')).body.token;
   assert.equal((await api('GET', '/api/settings', undefined, pt)).status, 200); // anyone signed in may read it
   assert.equal((await api('PUT', '/api/settings', { allowNegativeStock: true }, pt)).status, 403);
@@ -414,9 +424,10 @@ test('PRICE only an Admin can change SKU unit prices; lots keep their cost', asy
   const target = before.skus[0];
   const lotCostsBefore = before.batches.filter((b) => b.sku === target.sku).map((b) => [b.id, b.unitCost]);
 
-  // a Warehouse Manager (has inventory:write) is still refused
-  const mgr = await api('POST', '/api/users', { name: 'Mia Manager', email: 'mia@test.local', role: 'Warehouse Manager', password: 'Manager12345' });
+  // a Warehouse user (has inventory:write) is still refused
+  const mgr = await api('POST', '/api/users', { name: 'Mia Manager', email: 'mia@test.local', role: 'Warehouse', password: 'Manager12345' });
   assert.equal(mgr.status, 200, JSON.stringify(mgr.body));
+  await activate('mia@test.local', 'Manager12345', api);
   const mt = (await api('POST', '/api/auth/login', { email: 'mia@test.local', password: 'Manager12345' }, '')).body.token;
   assert.equal((await api('PUT', '/api/sku-pricing', { updates: [{ sku: target.sku, unitCost: 1 }] }, mt)).status, 403);
   // the general SKU edit does not change the price either
@@ -475,7 +486,7 @@ test('DELSKU only an Admin can delete a SKU, and not while it has stock or open 
   assert.equal((await api('POST', '/api/skus', { sku: code, name: 'Delete Me', category: 'Test' })).status, 200);
 
   const mt = (await api('POST', '/api/auth/login', { email: 'mia@test.local', password: 'Manager12345' }, '')).body.token;
-  assert.equal((await api('DELETE', `/api/skus/${code}`, undefined, mt)).status, 403, 'Warehouse Manager must be refused');
+  assert.equal((await api('DELETE', `/api/skus/${code}`, undefined, mt)).status, 403, 'Warehouse must be refused');
 
   // an open PO blocks it
   await api('PUT', '/api/sku-pricing', { updates: [{ sku: code, unitCost: 2 }] });
@@ -517,7 +528,7 @@ test('DELLOT only an Admin can delete a lot, and only once it is empty', async (
 
   // not an Admin -> refused
   const mt = (await api('POST', '/api/auth/login', { email: 'mia@test.local', password: 'Manager12345' }, '')).body.token;
-  assert.equal((await api('DELETE', `/api/batches/${encodeURIComponent(lot.id)}`, undefined, mt)).status, 403, 'Warehouse Manager must be refused');
+  assert.equal((await api('DELETE', `/api/batches/${encodeURIComponent(lot.id)}`, undefined, mt)).status, 403, 'Warehouse must be refused');
 
   // still holding stock -> refused, nothing changes
   const blocked = await api('DELETE', `/api/batches/${encodeURIComponent(lot.id)}`);
@@ -541,4 +552,52 @@ test('DELLOT only an Admin can delete a lot, and only once it is empty', async (
 
   // deleting again -> not found
   assert.equal((await api('DELETE', `/api/batches/${encodeURIComponent(lot.id)}`)).status, 404);
+});
+
+// ------------------------------------------------------------------ facilities (each lot is in one facility)
+test('FAC every lot has a facility; receive, CSV import, move and delete rules', async () => {
+  const data = await inv();
+  const facilities = data.facilities;
+  assert.ok(facilities.length >= 2, 'demo data has at least two facilities');
+  // existing lots were given a facility at start-up
+  assert.ok(data.batches.every((b) => facilities.some((f) => f.id === b.facilityId)));
+  const [f1, f2] = facilities;
+
+  // receive into a chosen facility; unknown facility refused; none chosen -> default (first active)
+  const base = { sku, batchNo: 'FAC-LOT-1', bestBeforeDate: '2030-01-01', locationId: 'x', quantity: 5 };
+  assert.equal((await api('POST', '/api/inventory/receive', { ...base, facilityId: f2.id })).status, 200);
+  assert.equal((await batchOf('FAC-LOT-1', sku)).facilityId, f2.id);
+  assert.equal((await api('POST', '/api/inventory/receive', { ...base, batchNo: 'FAC-LOT-X', facilityId: 'NOPE' })).status, 400);
+  assert.equal((await api('POST', '/api/inventory/receive', { ...base, batchNo: 'FAC-LOT-2' })).status, 200);
+  const defaultId = (facilities.find((f) => f.status === 'ACTIVE') || f1).id;
+  assert.equal((await batchOf('FAC-LOT-2', sku)).facilityId, defaultId);
+
+  // CSV import: facility by code; unknown facility rejects that row
+  const imp = await api('POST', '/api/inventory/import-batches', {
+    items: [
+      { batchNo: 'FAC-CSV-1', sku, bestBeforeDate: '2030-01-01', quantityOnHand: 3, facility: f2.code },
+      { batchNo: 'FAC-CSV-2', sku, bestBeforeDate: '2030-01-01', quantityOnHand: 3, facility: 'NO-SUCH-SITE' }
+    ],
+    mode: 'SKIP_EXISTING'
+  });
+  assert.equal(imp.status, 200, JSON.stringify(imp.body));
+  assert.equal((await batchOf('FAC-CSV-1', sku)).facilityId, f2.id);
+  assert.equal(await batchOf('FAC-CSV-2', sku), undefined);
+
+  // move a lot to another facility (logged as a TRANSFER)
+  const lot = await batchOf('FAC-LOT-2', sku);
+  const target = facilities.find((f) => f.id !== lot.facilityId);
+  assert.equal((await api('POST', '/api/inventory/lot-facility', { batchId: lot.id, facilityId: target.id })).status, 200);
+  assert.equal((await batchOf('FAC-LOT-2', sku)).facilityId, target.id);
+  assert.ok((await inv()).stockMovements.some((m) => m.type === 'TRANSFER' && m.batchNo === 'FAC-LOT-2'));
+  assert.equal((await api('POST', '/api/inventory/lot-facility', { batchId: lot.id, facilityId: 'NOPE' })).status, 400);
+
+  // a facility that still holds stock cannot be deleted
+  assert.equal((await api('DELETE', `/api/facilities/${f2.id}`)).status, 400);
+  // a new facility never reuses an existing id
+  const made = await api('POST', '/api/facilities', { code: 'TEST-FAC', name: 'Test Facility' });
+  assert.equal(made.status, 200);
+  assert.equal(new Set(made.body.facilities.map((f) => f.id)).size, made.body.facilities.length);
+  // an empty facility can be deleted
+  assert.equal((await api('DELETE', `/api/facilities/${made.body.facility.id}`)).status, 200);
 });

@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { ROLE_DEFINITIONS, UserRole, WmsPermission } from '../src/types/roles';
+import { ROLE_DEFINITIONS, RENAMED_ROLES, UserRole, WmsPermission } from '../src/types/roles';
 
 // ---------------------------------------------------------------------------
 // Passwords (scrypt, per-user random salt)
@@ -91,6 +91,27 @@ export function defaultRolePermissions(): RolePermissions {
   return out;
 }
 
+/**
+ * One-time rename of the old standard roles (Warehouse Manager -> Warehouse, Picker -> QA,
+ * Receiver -> Operation) in the role list and on every user. Users are changed in place.
+ */
+export function renameOldRoles(perms: RolePermissions, users: Array<{ role: UserRole }>): { perms: RolePermissions; renamedUsers: number } {
+  const next: RolePermissions = {};
+  for (const [name, list] of Object.entries(perms)) {
+    const newName = RENAMED_ROLES[name] ?? name;
+    if (!next[newName]) next[newName] = list; // keeps the original order
+  }
+  let renamedUsers = 0;
+  for (const u of users) {
+    const newName = RENAMED_ROLES[u.role];
+    if (newName) {
+      u.role = newName;
+      renamedUsers++;
+    }
+  }
+  return { perms: next, renamedUsers };
+}
+
 type Need = WmsPermission[] | 'any'; // 'any' = any signed-in user; array = needs at least one
 
 interface Rule {
@@ -128,7 +149,8 @@ const RULES: Rule[] = [
 
   // Anyone may edit their own profile; the handler refuses role/password/other-person changes unless Admin.
   { method: 'PUT', path: /^\/api\/users\/[^/]+$/, need: 'any' },
-  { method: '*', path: /^\/api\/(users|role-permissions|settings)(\/|$)/, need: ['settings:manage'] }
+  // Role permissions and roles: the handlers also insist the caller's role is Admin.
+  { method: '*', path: /^\/api\/(users|role-permissions|roles|settings)(\/|$)/, need: ['settings:manage'] }
 ];
 
 export function requiredPermissions(method: string, path: string): Need {

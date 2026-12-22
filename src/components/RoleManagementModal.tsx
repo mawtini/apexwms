@@ -30,7 +30,10 @@ import {
   WmsPermission,
   ROLE_DEFINITIONS,
   INITIAL_USERS,
-  hasPermission
+  hasPermission,
+  roleColor,
+  roleNameProblem,
+  MAX_ROLE_NAME_LENGTH
 } from '../types/roles';
 
 interface RoleManagementModalProps {
@@ -60,6 +63,9 @@ interface RoleManagementModalProps {
   customRolePermissions?: Record<UserRole, WmsPermission[]>;
   onToggleRolePermission?: (role: UserRole, permission: WmsPermission) => void;
   onResetRolePermissions?: () => void;
+  onCreateRole?: (name: string) => Promise<void>;
+  onRenameRole?: (oldName: UserRole, newName: string) => Promise<void>;
+  onDeleteRole?: (name: UserRole) => Promise<void>;
 }
 
 const ALL_PERMISSIONS: Array<{ key: WmsPermission; label: string; group: string; description: string }> = [
@@ -93,15 +99,24 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
   onToggleAllowNegativeStock,
   customRolePermissions,
   onToggleRolePermission,
-  onResetRolePermissions
+  onResetRolePermissions,
+  onCreateRole,
+  onRenameRole,
+  onDeleteRole
 }) => {
   const [activeTab, setActiveTab] = useState<'switch' | 'matrix' | 'users'>('switch');
+
+  // All roles, in the order they were created (Admin first). Comes from the server's Role Permissions Matrix.
+  const roleNames: UserRole[] = Object.keys(customRolePermissions || ROLE_DEFINITIONS);
+
+  // The Role Permissions Matrix tab is only shown to Admin (the server also refuses changes from anyone else).
+  const isAdmin = currentUser.role === 'Admin';
 
   // Create User state
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [createName, setCreateName] = useState('');
   const [createEmail, setCreateEmail] = useState('');
-  const [createRole, setCreateRole] = useState<UserRole>('Warehouse Manager');
+  const [createRole, setCreateRole] = useState<UserRole>('');
   const [createDept, setCreateDept] = useState('Warehouse Floor Operations');
   const [createShift, setCreateShift] = useState('First Shift (07:00 - 15:30)');
   const [createBadge, setCreateBadge] = useState('');
@@ -112,7 +127,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
   const [editingUser, setEditingUser] = useState<UserProfile | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [editRole, setEditRole] = useState<UserRole>('Warehouse Manager');
+  const [editRole, setEditRole] = useState<UserRole>('');
   const [editDept, setEditDept] = useState('');
   const [editShift, setEditShift] = useState('');
   const [editBadge, setEditBadge] = useState('');
@@ -132,10 +147,71 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
     setTimeout(() => setToast(null), 4000);
   };
 
+  // Add / rename / delete roles (Role Permissions Matrix, Admin only)
+  const [newRoleName, setNewRoleName] = useState('');
+  const [renamingRole, setRenamingRole] = useState<UserRole | null>(null);
+  const [renameValue, setRenameValue] = useState('');
+  const [roleBusy, setRoleBusy] = useState(false);
+
+  const handleAddRole = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onCreateRole) return;
+    const name = newRoleName.trim();
+    const problem = roleNameProblem(name);
+    if (problem) return alert(problem);
+    setRoleBusy(true);
+    try {
+      await onCreateRole(name);
+      setNewRoleName('');
+      showToast(`✅ Added role '${name}'. Tick its permissions in the matrix.`);
+    } catch (err: any) {
+      alert(`Could not add the role: ${err.message}`);
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleRenameRoleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!onRenameRole || !renamingRole) return;
+    const name = renameValue.trim();
+    if (name === renamingRole) return setRenamingRole(null);
+    const problem = roleNameProblem(name);
+    if (problem) return alert(problem);
+    setRoleBusy(true);
+    try {
+      await onRenameRole(renamingRole, name);
+      showToast(`✅ Renamed role '${renamingRole}' to '${name}'`);
+      setRenamingRole(null);
+    } catch (err: any) {
+      alert(`Could not rename the role: ${err.message}`);
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
+  const handleDeleteRoleClick = async (role: UserRole, userCount: number) => {
+    if (!onDeleteRole) return;
+    if (userCount > 0) {
+      alert(`${userCount} user(s) still have the role '${role}'. Give them another role in "User Directory & Role Assignment" first.`);
+      return;
+    }
+    if (!window.confirm(`Delete the role '${role}'? This cannot be undone.`)) return;
+    setRoleBusy(true);
+    try {
+      await onDeleteRole(role);
+      showToast(`🗑️ Deleted role '${role}'`);
+    } catch (err: any) {
+      alert(`Could not delete the role: ${err.message}`);
+    } finally {
+      setRoleBusy(false);
+    }
+  };
+
   const handleOpenCreateModal = () => {
     setCreateName('');
     setCreateEmail('');
-    setCreateRole('Warehouse Manager');
+    setCreateRole(roleNames.find((r) => r !== 'Admin') || 'Admin');
     setCreateDept('Warehouse Floor Operations');
     setCreateShift('First Shift (07:00 - 15:30)');
     setCreateBadge(`BDG-${Math.floor(1000 + Math.random() * 9000)}`);
@@ -289,6 +365,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
             <span>Switch Active Profile / Test Role</span>
           </button>
 
+          {isAdmin && (
           <button
             onClick={() => setActiveTab('matrix')}
             className={`py-2.5 px-4 rounded-t-xl transition-all cursor-pointer flex items-center space-x-2 ${
@@ -300,6 +377,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
             <Key className="w-4 h-4 text-amber-600" />
             <span>Role Permissions Matrix</span>
           </button>
+          )}
 
           <button
             onClick={() => setActiveTab('users')}
@@ -422,15 +500,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     )}
 
                     <div className="flex items-center space-x-3">
-                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm text-white ${
-                        user.role === 'Admin'
-                          ? 'bg-rose-600'
-                          : user.role === 'Warehouse Manager'
-                          ? 'bg-blue-600'
-                          : user.role === 'Picker'
-                          ? 'bg-amber-600'
-                          : 'bg-emerald-600'
-                      }`}>
+                      <div className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-sm text-white ${roleColor(user.role).avatar}`}>
                         {user.name.split(' ').map((n) => n[0]).join('')}
                       </div>
 
@@ -443,15 +513,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     <div className="space-y-1.5 pt-2 border-t border-slate-200 text-xs font-mono">
                       <div className="flex justify-between items-center">
                         <span className="text-slate-500">Assigned Role:</span>
-                        <span className={`px-2 py-0.5 rounded font-bold text-[11px] ${
-                          user.role === 'Admin'
-                            ? 'bg-rose-100 text-rose-800 border border-rose-200'
-                            : user.role === 'Warehouse Manager'
-                            ? 'bg-blue-100 text-blue-800 border border-blue-200'
-                            : user.role === 'Picker'
-                            ? 'bg-amber-100 text-amber-800 border border-amber-200'
-                            : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                        }`}>
+                        <span className={`px-2 py-0.5 rounded font-bold text-[11px] ${roleColor(user.role).badge}`}>
                           {user.role}
                         </span>
                       </div>
@@ -478,52 +540,43 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
         )}
 
         {/* TAB 2: PERMISSIONS MATRIX */}
-        {activeTab === 'matrix' && (
+        {activeTab === 'matrix' && isAdmin && (
           <div className="space-y-4">
-            {/* Security Control Header Banner */}
+            {/* Header banner (this tab is only shown to Admin) */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center space-x-3">
-                <div className={`p-2.5 rounded-xl text-white shadow-xs ${
-                  currentUser.role === 'Admin' ? 'bg-rose-600' : 'bg-slate-600'
-                }`}>
-                  {currentUser.role === 'Admin' ? (
-                    <Edit3 className="w-5 h-5" />
-                  ) : (
-                    <Lock className="w-5 h-5" />
-                  )}
+                <div className="p-2.5 rounded-xl text-white shadow-xs bg-rose-600">
+                  <Edit3 className="w-5 h-5" />
                 </div>
                 <div>
                   <h4 className="font-extrabold text-slate-900 text-sm flex items-center space-x-2">
                     <span>Role Permission Security Matrix</span>
-                    {currentUser.role === 'Admin' ? (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300">
-                        Admin Editing Active
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-slate-200 text-slate-700">
-                        Read-Only Mode
-                      </span>
-                    )}
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-900 border border-emerald-300">
+                      Admin Only
+                    </span>
                   </h4>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {currentUser.role === 'Admin'
-                      ? 'As an Admin, click any ALLOWED / DENIED cell in the matrix below to toggle or edit capabilities for any role in real time.'
-                      : 'Log in as System Administrator (Admin) to edit role capabilities in this matrix.'}
+                    Click any ALLOWED / DENIED cell to change what a role may do. Add a role below; rename or delete a role with the
+                    buttons under its name. The Admin role can't be renamed or deleted.
                   </p>
                 </div>
               </div>
 
-              {currentUser.role === 'Admin' && onResetRolePermissions && (
+              {onResetRolePermissions && (
                 <button
                   type="button"
                   onClick={() => {
-                    if (window.confirm('Reset all role permissions to factory WMS defaults?')) {
+                    if (
+                      window.confirm(
+                        'Reset the standard roles (Admin, Warehouse, QA, Operation) to their default permissions?\n\nRoles you added keep their permissions.'
+                      )
+                    ) {
                       onResetRolePermissions();
-                      showToast('🔄 Reset Role Permission Matrix to factory defaults');
+                      showToast('🔄 Standard roles reset to their default permissions');
                     }
                   }}
                   className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 cursor-pointer shrink-0"
-                  title="Reset to original WMS role permission matrix"
+                  title="Give the standard roles their default permissions again"
                 >
                   <RotateCcw className="w-3.5 h-3.5 text-slate-600" />
                   <span>Reset Defaults</span>
@@ -531,31 +584,114 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
               )}
             </div>
 
+            {/* Add a role */}
+            {onCreateRole && (
+              <form
+                onSubmit={handleAddRole}
+                className="p-3.5 bg-white border border-slate-200 rounded-2xl flex flex-col sm:flex-row sm:items-center gap-2"
+              >
+                <label htmlFor="new-role-name" className="text-xs font-bold text-slate-700 shrink-0">
+                  Add role:
+                </label>
+                <input
+                  id="new-role-name"
+                  type="text"
+                  value={newRoleName}
+                  onChange={(e) => setNewRoleName(e.target.value)}
+                  maxLength={MAX_ROLE_NAME_LENGTH}
+                  placeholder="Role name, e.g. Logistics"
+                  className="flex-1 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-900 focus:bg-white focus:outline-none focus:border-purple-600"
+                />
+                <button
+                  type="submit"
+                  disabled={roleBusy || !newRoleName.trim()}
+                  className="flex items-center justify-center space-x-1.5 px-4 py-2 bg-purple-600 hover:bg-purple-500 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  <span>Add Role</span>
+                </button>
+                <span className="text-[11px] text-slate-500 sm:ml-1">A new role starts with View Inventory only.</span>
+              </form>
+            )}
+
             {/* Matrix Data Table */}
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs">
               <table className="w-full text-left text-xs font-mono">
                 <thead className="bg-slate-100 text-slate-700 uppercase border-b border-slate-200">
                   <tr>
                     <th className="py-3.5 px-4 font-bold">WMS Capability</th>
-                    {(['Admin', 'Warehouse Manager', 'Picker', 'Receiver'] as UserRole[]).map((r) => {
+                    {roleNames.map((r) => {
                       const rolesList = customRolePermissions ? customRolePermissions[r] || [] : ROLE_DEFINITIONS[r]?.permissions || [];
                       const count = rolesList.length;
+                      const userCount = usersList.filter((u) => u.role === r).length;
+                      const isRenaming = renamingRole === r;
                       return (
-                        <th key={r} className="py-3.5 px-3 text-center">
-                          <div className={`font-extrabold text-xs ${
-                            r === 'Admin'
-                              ? 'text-rose-700'
-                              : r === 'Warehouse Manager'
-                              ? 'text-blue-700'
-                              : r === 'Picker'
-                              ? 'text-amber-700'
-                              : 'text-emerald-700'
-                          }`}>
-                            {r}
-                          </div>
+                        <th key={r} className="py-3.5 px-3 text-center align-top">
+                          {isRenaming ? (
+                            <form onSubmit={handleRenameRoleSubmit} className="flex flex-col items-center gap-1 normal-case">
+                              <input
+                                type="text"
+                                value={renameValue}
+                                onChange={(e) => setRenameValue(e.target.value)}
+                                maxLength={MAX_ROLE_NAME_LENGTH}
+                                autoFocus
+                                aria-label={`New name for role ${r}`}
+                                className="w-28 bg-white border border-slate-300 rounded-lg px-2 py-1 text-xs text-slate-900 font-sans focus:outline-none focus:border-purple-600"
+                              />
+                              <div className="flex gap-1">
+                                <button
+                                  type="submit"
+                                  disabled={roleBusy || !renameValue.trim()}
+                                  className="px-2 py-0.5 rounded-md bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white text-[10px] font-bold font-sans cursor-pointer"
+                                >
+                                  Save
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setRenamingRole(null)}
+                                  className="px-2 py-0.5 rounded-md bg-slate-200 hover:bg-slate-300 text-slate-700 text-[10px] font-bold font-sans cursor-pointer"
+                                >
+                                  Cancel
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <div className={`font-extrabold text-xs normal-case ${roleColor(r).text}`}>{r}</div>
+                          )}
                           <div className="text-[10px] text-slate-500 font-sans font-normal lowercase mt-0.5">
-                            ({count}/{ALL_PERMISSIONS.length} granted)
+                            ({count}/{ALL_PERMISSIONS.length} granted, {userCount} user{userCount === 1 ? '' : 's'})
                           </div>
+                          {r !== 'Admin' && !isRenaming && (onRenameRole || onDeleteRole) && (
+                            <div className="flex justify-center gap-1 mt-1.5">
+                              {onRenameRole && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRenamingRole(r);
+                                    setRenameValue(r);
+                                  }}
+                                  disabled={roleBusy}
+                                  className="p-1 rounded-md text-slate-500 hover:text-blue-700 hover:bg-blue-100 cursor-pointer"
+                                  title={`Rename role '${r}'`}
+                                  aria-label={`Rename role ${r}`}
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                              {onDeleteRole && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteRoleClick(r, userCount)}
+                                  disabled={roleBusy}
+                                  className="p-1 rounded-md text-slate-500 hover:text-rose-700 hover:bg-rose-100 cursor-pointer"
+                                  title={userCount > 0 ? `Role '${r}' still has ${userCount} user(s)` : `Delete role '${r}'`}
+                                  aria-label={`Delete role ${r}`}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </th>
                       );
                     })}
@@ -574,7 +710,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                         <div className="text-[11px] text-slate-500 font-sans mt-0.5">{perm.description}</div>
                       </td>
 
-                      {(['Admin', 'Warehouse Manager', 'Picker', 'Receiver'] as UserRole[]).map((r) => {
+                      {roleNames.map((r) => {
                         const allowed = hasPermission(r, perm.key, customRolePermissions);
                         const isAdmin = currentUser.role === 'Admin';
 
@@ -676,15 +812,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     }`}
                   >
                     <div className="flex items-start space-x-3">
-                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm text-white shrink-0 shadow-xs ${
-                        user.role === 'Admin'
-                          ? 'bg-rose-600'
-                          : user.role === 'Warehouse Manager'
-                          ? 'bg-blue-600'
-                          : user.role === 'Picker'
-                          ? 'bg-amber-600'
-                          : 'bg-emerald-600'
-                      }`}>
+                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm text-white shrink-0 shadow-xs ${roleColor(user.role).avatar}`}>
                         {user.name.split(' ').map((n) => n[0]).join('')}
                       </div>
 
@@ -717,10 +845,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                           onChange={(e) => onUpdateUserRole(user.id, e.target.value as UserRole)}
                           className="bg-slate-50 border border-slate-300 rounded-xl px-2.5 py-1.5 text-xs font-bold font-mono text-slate-900 focus:outline-none focus:border-blue-500 cursor-pointer"
                         >
-                          <option value="Admin">Admin</option>
-                          <option value="Warehouse Manager">Warehouse Manager</option>
-                          <option value="Picker">Picker</option>
-                          <option value="Receiver">Receiver</option>
+                          {roleNames.map((r) => (
+                            <option key={r} value={r}>{r}</option>
+                          ))}
                         </select>
                       </div>
 
@@ -823,10 +950,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     onChange={(e) => setCreateRole(e.target.value as UserRole)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-purple-600"
                   >
-                    <option value="Admin">Admin</option>
-                    <option value="Warehouse Manager">Warehouse Manager</option>
-                    <option value="Picker">Picker</option>
-                    <option value="Receiver">Receiver</option>
+                    {roleNames.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -843,7 +969,8 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Starting Password (min. 8 characters)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Temporary Password (min. 8 characters)</label>
+                <p className="text-[11px] text-slate-500 mb-1">The person must choose their own password the first time they sign in.</p>
                 <input
                   type="password"
                   autoComplete="new-password"
@@ -953,10 +1080,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
                     onChange={(e) => setEditRole(e.target.value as UserRole)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-blue-600"
                   >
-                    <option value="Admin">Admin</option>
-                    <option value="Warehouse Manager">Warehouse Manager</option>
-                    <option value="Picker">Picker</option>
-                    <option value="Receiver">Receiver</option>
+                    {roleNames.map((r) => (
+                      <option key={r} value={r}>{r}</option>
+                    ))}
                   </select>
                 </div>
 
@@ -973,6 +1099,9 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
 
               <div>
                 <label className="block text-xs font-bold text-slate-700 mb-1">Reset Password (leave empty to keep the current one)</label>
+                <p className="text-[11px] text-slate-500 mb-1">
+                  A password you set for someone else is temporary: they must choose their own at their next sign-in.
+                </p>
                 <input
                   type="password"
                   autoComplete="new-password"

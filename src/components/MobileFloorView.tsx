@@ -16,7 +16,7 @@ import {
   ShieldCheck,
   Lock
 } from 'lucide-react';
-import { Batch, Location, ProductSKU, PickOrder } from '../types/wms';
+import { Batch, Location, ProductSKU, PickOrder, WarehouseFacility } from '../types/wms';
 import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
 import { receiveInboundStock } from '../services/api';
 import { SHOW_BIN_LOCATIONS, resolveBinId } from '../config/binLocations';
@@ -30,6 +30,7 @@ interface MobileFloorViewProps {
   onRefresh: () => void;
   onOpenRoleModal?: () => void;
   customRolePermissions?: Record<UserRole, WmsPermission[]>;
+  facilities?: WarehouseFacility[];
 }
 
 export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
@@ -40,7 +41,8 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
   currentUser,
   onRefresh,
   onOpenRoleModal,
-  customRolePermissions
+  customRolePermissions,
+  facilities = []
 }) => {
   const [activeTab, setActiveTab] = useState<'scan' | 'receive' | 'pick'>('scan');
   const [scannedCode, setScannedCode] = useState('');
@@ -69,6 +71,8 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
   const [mBbd, setMBbd] = useState('2026-09-30');
   const [mLoc, setMLoc] = useState(resolveBinId(locations[0]?.id || 'A-01-01'));
   const [mQty, setMQty] = useState(25);
+  const [mFacilityId, setMFacilityId] = useState('');
+  const effectiveMFacilityId = mFacilityId || (facilities.find((f) => f.status === 'ACTIVE') || facilities[0])?.id || '';
   const [mFeedback, setMFeedback] = useState<string | null>(null);
 
   const handleSimulateScan = (codeToScan?: string) => {
@@ -92,7 +96,7 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
         details: [
           { label: 'SKU', val: foundBatch.sku },
           { label: 'Best Before Date (BBD)', val: foundBatch.bestBeforeDate },
-          { label: 'Current Location', val: foundBatch.locationId },
+          { label: 'Facility', val: facilities.find((f) => f.id === foundBatch.facilityId)?.name || '-' },
           { label: 'Qty On Hand', val: `${foundBatch.quantityOnHand} units` },
           { label: 'Supplier', val: foundBatch.supplier },
           { label: 'Status', val: foundBatch.status }
@@ -101,8 +105,8 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
       return;
     }
 
-    // Try matching Location ID
-    const foundLoc = locations.find((l) => l.id.toLowerCase() === code.toLowerCase());
+    // Try matching Location ID (only while bin locations are in use)
+    const foundLoc = SHOW_BIN_LOCATIONS ? locations.find((l) => l.id.toLowerCase() === code.toLowerCase()) : undefined;
     if (foundLoc) {
       const bInLoc = batches.filter((b) => b.locationId === foundLoc.id);
       setScanResult({
@@ -131,7 +135,13 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
         details: [
           { label: 'Category', val: foundSku.category },
           { label: 'Barcode', val: foundSku.barcode },
-          { label: 'Storage Zone', val: foundSku.storageZone },
+          {
+            label: 'Facilities',
+            val:
+              Array.from(new Set(sBatches.filter((b) => b.quantityOnHand !== 0).map((b) => b.facilityId as string | undefined)))
+                .map((id) => facilities.find((f) => f.id === id)?.name || '-')
+                .join(', ') || 'No stock'
+          },
           { label: 'Active Lots', val: `${sBatches.length} lots in warehouse` }
         ]
       });
@@ -153,6 +163,7 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
         bestBeforeDate: mBbd,
         supplier: 'Handheld Floor Arrival',
         locationId: resolveBinId(mLoc),
+        facilityId: effectiveMFacilityId,
         quantity: Number(mQty)
       });
       setMFeedback(`✅ Successfully received ${mQty} units under Batch ${mBatch}!`);
@@ -400,7 +411,22 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
               </div>
             </div>
 
-            <div className={`grid ${SHOW_BIN_LOCATIONS ? 'grid-cols-2' : 'grid-cols-1'} gap-2`}>
+            <div className={`grid ${SHOW_BIN_LOCATIONS ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+              <div>
+                <label className="block text-[11px] text-slate-600 mb-1">Facility</label>
+                <select
+                  required
+                  value={effectiveMFacilityId}
+                  onChange={(e) => setMFacilityId(e.target.value)}
+                  className="w-full bg-white border border-slate-300 rounded-xl p-2 text-xs text-slate-900"
+                >
+                  {facilities.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               {/* Bin choice is hidden while bin locations are switched off; stock goes to the placeholder bin. */}
               {SHOW_BIN_LOCATIONS && (
               <div>

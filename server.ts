@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import path from 'path';
+import fs from 'fs';
 import crypto from 'crypto';
 import compression from 'compression';
 import { GoogleGenAI } from '@google/genai';
@@ -17,7 +18,7 @@ import {
   INITIAL_FACILITIES,
   INITIAL_ZONES
 } from './src/data/initialData';
-import { INITIAL_USERS, UserProfile, UserRole, WmsPermission } from './src/types/roles';
+import { INITIAL_USERS, UserProfile, UserRole, WmsPermission, ADMIN_ROLE, ROLE_DEFINITIONS, ALL_WMS_PERMISSIONS, roleNameProblem } from './src/types/roles';
 import { calculateOptimizedPickRoute } from './src/utils/routeOptimizer';
 import { Batch, PickOrder, StockMovement, ProductSKU, Location, AuditLogEntry, PurchaseOrder, CustomerProfile, WarehouseFacility, StorageZone } from './src/types/wms';
 import { Persistence, MemoryStore, SqlServerStore, connectWithRetry, sqlConfigFromEnv, Store } from './server/store';
@@ -34,6 +35,7 @@ import {
   requiredPermissions,
   isAllowed,
   defaultRolePermissions,
+  renameOldRoles,
   RolePermissions
 } from './server/auth';
 import {
@@ -100,6 +102,23 @@ function uid(): string {
 }
 
 /** Readable numeric id like ORD-48213 that is guaranteed not to exist yet. */
+/** The facility new lots go to when none is chosen: the first ACTIVE facility (else the first one). */
+function defaultFacilityId(): string {
+  return (facilitiesState.find((f) => f.status === 'ACTIVE') || facilitiesState[0])?.id || '';
+}
+
+/** Find a facility by id, code or name (any case). */
+function findFacility(given: unknown): WarehouseFacility | undefined {
+  const g = String(given ?? '').trim().toLowerCase();
+  if (!g) return undefined;
+  return facilitiesState.find((f) => f.id.toLowerCase() === g || f.code.toLowerCase() === g || f.name.toLowerCase() === g);
+}
+
+/** Facility for a new lot: the given one if it exists, otherwise the default facility. */
+function resolveFacilityId(given?: unknown): string {
+  return findFacility(given)?.id || defaultFacilityId();
+}
+
 function numId<T extends { id: string }>(prefix: string, existing: T[], key: (row: T) => string | undefined = (r) => r.id): string {
   const taken = new Set(existing.map((r) => key(r)));
   for (let i = 0; i < 50; i++) {
@@ -216,7 +235,10 @@ async function reloadFromDb() {
   const dc = await persistence.getMeta('deletedCategories');
   deletedCategoriesState = dc ? JSON.parse(dc) : [];
   const rp = await persistence.getMeta('rolePermissions');
-  rolePermsState = rp ? { ...defaultRolePermissions(), ...JSON.parse(rp) } : defaultRolePermissions();
+  // The saved list is the full list of roles (an Admin can add and delete roles), so it is not merged
+  // with the standard roles. Admin always exists.
+  rolePermsState = rp ? JSON.parse(rp) : defaultRolePermissions();
+  if (!rolePermsState[ADMIN_ROLE]) rolePermsState = { [ADMIN_ROLE]: [...ROLE_DEFINITIONS[ADMIN_ROLE].permissions], ...rolePermsState };
   const an = await persistence.getMeta('allowNegativeStock');
   allowNegativeStock = an ? JSON.parse(an) === true : false;
   const ak = await persistence.getMeta('agentApiKey');
@@ -275,9 +297,20 @@ async function initialize() {
   persistence = new Persistence(store);
   await reloadFromDb();
 
+  // One-time rename of the standard roles (2026-12): Warehouse Manager -> Warehouse, Picker -> QA,
+  // Receiver -> Operation. Done once only (flag "rolesRenamed"), so a role an Admin later creates
+  // with an old name is never touched.
+  const meta: Record<string, string> = {};
+  if (!(await persistence.getMeta('rolesRenamed'))) {
+    const renamed = renameOldRoles(rolePermsState, usersState);
+    rolePermsState = renamed.perms;
+    const renamedUsers = renamed.renamedUsers;
+    meta.rolesRenamed = '1';
+    if (renamedUsers > 0) console.log(`[WMS] Renamed roles (Warehouse Manager -> Warehouse, Picker -> QA, Receiver -> Operation) for ${renamedUsers} user(s).`);
+  }
+
   // Secret used to sign login tokens: from .env, otherwise generated once and kept in the database.
   authSecret = process.env.AUTH_SECRET || (await persistence.getMeta('authSecret')) || '';
-  const meta: Record<string, string> = {};
   if (!authSecret) {
     authSecret = crypto.randomBytes(48).toString('base64url');
     meta.authSecret = authSecret;
@@ -374,6 +407,20 @@ async function initialize() {
     console.log(`[WMS] Bin locations are hidden: created placeholder bin "${UNASSIGNED_BIN_ID}" in zone ${UNASSIGNED_BIN_ZONE}.`);
   }
 
+  // Every lot belongs to a facility. Lots from before facilities were used (or whose facility
+  // was removed) go to the default facility.
+  const fallbackFacility = defaultFacilityId();
+  if (fallbackFacility) {
+    let moved = 0;
+    batchesState.forEach((b) => {
+      if (!b.facilityId || !facilitiesState.some((f) => f.id === b.facilityId)) {
+        b.facilityId = fallbackFacility;
+        moved++;
+      }
+    });
+    if (moved > 0) console.log(`[WMS] Put ${moved} lot(s) without a facility into facility ${fallbackFacility}.`);
+  }
+
   await persistence.commit(stateForPersistence() as any, { ...currentMeta(), ...meta });
   for (const [k, v] of Object.entries(meta)) persistence.setSavedMeta(k, v);
 }
@@ -404,13 +451,16 @@ function acquireLock(): Promise<() => void> {
   return prev.then(() => release);
 }
 
+const ALLOWED_WHILE_PASSWORD_CHANGE = new Set(['GET /api/auth/me', 'POST /api/auth/change-password', 'POST /api/audit-logs']);
+
 const PUBLIC_API = new Set([
   'GET /api/health',
   'GET /api/mssql/ping',
   'POST /api/mssql/toggle-simulate-offline',
   'POST /api/auth/login',
   'GET /api/agent/v1/openapi.json',
-  'GET /api/agent/v1/tools'
+  'GET /api/agent/v1/tools',
+  'POST /api/local/reset-password' // checked in the handler: this PC only + key file
 ]);
 
 app.use('/api', async (req, res, next) => {
@@ -448,7 +498,17 @@ app.use('/api', async (req, res, next) => {
     if (!isAllowed(user.role, need, rolePermsState)) {
       return res.status(403).json({ error: `Your role (${user.role}) is not allowed to do this.` });
     }
+    // AI Agent API: only the Admin role when signed in (external agents use the X-API-Key instead).
+    if (full.split(' ')[1].startsWith('/api/agent/') && !(req as any).isAgent && user.role !== ADMIN_ROLE) {
+      return res.status(403).json({ error: 'Only an Admin can use the AI Agent API page.' });
+    }
     (req as any).user = user;
+
+    // Temporary password (set by an Admin or the reset command): until the person chooses their own,
+    // they may only see who they are, change the password, and write the sign-out audit entry.
+    if (user.mustChangePassword && !(req as any).isAgent && !ALLOWED_WHILE_PASSWORD_CHANGE.has(full)) {
+      return res.status(403).json({ error: 'Choose a new password first.', code: 'PASSWORD_CHANGE_REQUIRED' });
+    }
   }
 
   if (
@@ -566,7 +626,7 @@ app.post('/api/auth/login', (req, res) => {
       timestamp: nowStamp(),
       userId: user?.id || 'UNKNOWN',
       userName: user?.name || ident,
-      userRole: user?.role || 'Picker',
+      userRole: user?.role || '',
       actionCategory: 'SYSTEM',
       actionType: 'LOGIN_FAILED',
       targetEntity: ident,
@@ -610,7 +670,9 @@ app.post('/api/auth/change-password', (req, res) => {
   }
   const problem = passwordProblem(newPassword);
   if (problem) return res.status(400).json({ error: problem });
+  if (newPassword === currentPassword) return res.status(400).json({ error: 'Choose a password that is different from the current one.' });
   me.passwordHash = hashPassword(newPassword);
+  me.mustChangePassword = false;
   auditLogsState.unshift({
     id: `AUD-${uid()}`,
     timestamp: nowStamp(),
@@ -665,12 +727,13 @@ app.get('/api/role-permissions', (req, res) => {
   res.json(rolePermsState);
 });
 app.put('/api/role-permissions', (req, res) => {
+  // Only the Admin role may change the Role Permissions Matrix (not just anyone with "settings:manage").
+  if ((req as any).user?.role !== ADMIN_ROLE) {
+    return res.status(403).json({ error: 'Only an Admin can change role permissions.' });
+  }
   const incoming = req.body as RolePermissions;
-  const valid: WmsPermission[] = [
-    'inventory:read', 'inventory:write', 'inbound:receive', 'traceability:view', 'quarantine:manage',
-    'orders:view', 'orders:pick', 'orders:manage', 'mssql:console', 'settings:manage'
-  ];
-  const roles: UserRole[] = ['Admin', 'Warehouse Manager', 'Picker', 'Receiver'];
+  const valid = ALL_WMS_PERMISSIONS;
+  const roles: UserRole[] = Object.keys(rolePermsState);
   const next = {} as RolePermissions;
   for (const r of roles) {
     const list = incoming?.[r];
@@ -685,6 +748,152 @@ app.put('/api/role-permissions', (req, res) => {
   }
   rolePermsState = next;
   res.json(rolePermsState);
+});
+
+// ---------------------------------------------------------------------------
+// Add / rename / delete roles (Admin only). Admin itself can't be renamed or deleted.
+// ---------------------------------------------------------------------------
+function requireAdmin(req: express.Request, res: express.Response): StoredUser | null {
+  const me = (req as any).user as StoredUser | undefined;
+  if (!me || me.role !== ADMIN_ROLE) {
+    res.status(403).json({ error: 'Only an Admin can add, rename or delete roles.' });
+    return null;
+  }
+  return me;
+}
+
+/** Name of an existing role that matches ignoring upper/lower case, if any. */
+function sameRoleName(name: string, except?: string): string | undefined {
+  const lower = name.toLowerCase();
+  return Object.keys(rolePermsState).find((r) => r !== except && r.toLowerCase() === lower);
+}
+
+function roleAudit(me: StoredUser, actionType: string, target: string, details: string, severity: AuditLogEntry['severity']) {
+  auditLogsState.unshift({
+    id: `AUD-${uid()}`,
+    timestamp: nowStamp(),
+    userId: me.id,
+    userName: me.name,
+    userRole: me.role,
+    actionCategory: 'ROLE_MANAGEMENT',
+    actionType,
+    targetEntity: `Role ${target}`,
+    details,
+    severity
+  } as AuditLogEntry);
+}
+
+// POST /api/roles  { name } - add a role. It starts with "View Inventory" only.
+app.post('/api/roles', (req, res) => {
+  const me = requireAdmin(req, res);
+  if (!me) return;
+  const problem = roleNameProblem(req.body?.name);
+  if (problem) return res.status(400).json({ error: problem });
+  const name = String(req.body.name).trim();
+  const clash = sameRoleName(name);
+  if (clash) return res.status(400).json({ error: `A role named '${clash}' already exists.` });
+  rolePermsState = { ...rolePermsState, [name]: ['inventory:read'] };
+  roleAudit(me, 'ROLE_CREATED', name, `Admin ${me.name} added role '${name}' (starts with View Inventory only).`, 'WARNING');
+  res.json(rolePermsState);
+});
+
+// PUT /api/roles/:name  { newName } - rename a role. Users with that role move to the new name.
+app.put('/api/roles/:name', (req, res) => {
+  const me = requireAdmin(req, res);
+  if (!me) return;
+  const oldName = req.params.name;
+  if (!roleExists(oldName)) return res.status(404).json({ error: `Role '${oldName}' not found.` });
+  if (oldName === ADMIN_ROLE) return res.status(400).json({ error: 'The Admin role cannot be renamed.' });
+  const problem = roleNameProblem(req.body?.newName);
+  if (problem) return res.status(400).json({ error: problem });
+  const newName = String(req.body.newName).trim();
+  if (newName === oldName) return res.json(rolePermsState);
+  const clash = sameRoleName(newName, oldName);
+  if (clash) return res.status(400).json({ error: `A role named '${clash}' already exists.` });
+
+  // Rebuild the list so the role keeps its place in the matrix.
+  const next: RolePermissions = {};
+  for (const [r, perms] of Object.entries(rolePermsState)) next[r === oldName ? newName : r] = perms;
+  rolePermsState = next;
+  const moved = usersState.filter((u) => u.role === oldName);
+  moved.forEach((u) => (u.role = newName));
+  roleAudit(me, 'ROLE_RENAMED', newName, `Admin ${me.name} renamed role '${oldName}' to '${newName}' (${moved.length} user(s) moved).`, 'WARNING');
+  res.json(rolePermsState);
+});
+
+// DELETE /api/roles/:name - delete a role that no user has.
+app.delete('/api/roles/:name', (req, res) => {
+  const me = requireAdmin(req, res);
+  if (!me) return;
+  const name = req.params.name;
+  if (!roleExists(name)) return res.status(404).json({ error: `Role '${name}' not found.` });
+  if (name === ADMIN_ROLE) return res.status(400).json({ error: 'The Admin role cannot be deleted.' });
+  const holders = usersState.filter((u) => u.role === name);
+  if (holders.length > 0) {
+    return res.status(400).json({
+      error: `${holders.length} user(s) still have the role '${name}' (${holders.map((u) => u.name).join(', ')}). Give them another role first.`
+    });
+  }
+  const next: RolePermissions = {};
+  for (const [r, perms] of Object.entries(rolePermsState)) if (r !== name) next[r] = perms;
+  rolePermsState = next;
+  roleAudit(me, 'ROLE_DELETED', name, `Admin ${me.name} deleted role '${name}'.`, 'CRITICAL');
+  res.json(rolePermsState);
+});
+
+// ---------------------------------------------------------------------------
+// Password reset from the server PC itself (deploy/windows/reset-password.cjs)
+// ---------------------------------------------------------------------------
+// For when nobody can sign in as Admin. ApexWMS keeps its data in memory, so the reset must go
+// through the running service, never straight into SQL Server. Only accepted when the request
+// comes from this same computer AND carries the key that ApexWMS writes to "reset-password.key"
+// in its own folder at every start (only people signed in to Windows on the server can read it).
+const RESET_KEY_FILE = process.env.RESET_KEY_FILE || path.join(process.cwd(), 'reset-password.key');
+const resetKey = crypto.randomBytes(32).toString('hex');
+
+function writeResetKeyFile() {
+  try {
+    fs.writeFileSync(RESET_KEY_FILE, resetKey, { mode: 0o600 });
+  } catch (err: any) {
+    console.warn(`[WMS] Could not write ${RESET_KEY_FILE}; the reset-password command will not work: ${err?.message || err}`);
+  }
+}
+
+function isFromThisComputer(req: express.Request): boolean {
+  const addr = String(req.socket.remoteAddress || '');
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+}
+
+// POST /api/local/reset-password  { login, password }  header X-Reset-Key
+app.post('/api/local/reset-password', (req, res) => {
+  const given = Buffer.from(String(req.headers['x-reset-key'] || ''));
+  const expected = Buffer.from(resetKey);
+  if (!isFromThisComputer(req) || given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+    return res.status(403).json({ error: 'Run the reset-password command on the server PC itself, in the ApexWMS folder.' });
+  }
+  const ident = String(req.body?.login || '').trim().toLowerCase();
+  const password = req.body?.password;
+  const problem = passwordProblem(password);
+  if (!ident) return res.status(400).json({ error: 'Give the e-mail (or badge code) of the account.' });
+  if (problem) return res.status(400).json({ error: problem });
+  const user = usersState.find((u) => u.email.toLowerCase() === ident || (u.badgeCode || '').toLowerCase() === ident);
+  if (!user) return res.status(404).json({ error: `No account with e-mail or badge code '${ident}'.` });
+
+  user.passwordHash = hashPassword(password);
+  user.mustChangePassword = true;
+  auditLogsState.unshift({
+    id: `AUD-${uid()}`,
+    timestamp: nowStamp(),
+    userId: user.id,
+    userName: user.name,
+    userRole: user.role,
+    actionCategory: 'ROLE_MANAGEMENT',
+    actionType: 'PASSWORD_RESET_ON_SERVER',
+    targetEntity: user.name,
+    details: `Password of ${user.name} (${user.email}) was reset with the reset-password command on the server PC. It is temporary: they must choose a new one at sign-in.`,
+    severity: 'CRITICAL'
+  } as AuditLogEntry);
+  res.json({ success: true, name: user.name, email: user.email, role: user.role });
 });
 
 // ==========================================
@@ -849,6 +1058,42 @@ app.get('/api/inventory', (req, res) => {
   });
 });
 
+// POST /api/inventory/lot-facility  { batchId, facilityId } - move a whole lot to another facility
+app.post('/api/inventory/lot-facility', (req, res) => {
+  const me = (req as any).user as StoredUser;
+  const batch = batchesState.find((b) => b.id === req.body?.batchId);
+  if (!batch) return res.status(404).json({ error: 'Lot not found.' });
+  const target = findFacility(req.body?.facilityId);
+  if (!target) return res.status(400).json({ error: `Facility '${req.body?.facilityId ?? ''}' not found.` });
+  const from = facilitiesState.find((f) => f.id === batch.facilityId);
+  if (batch.facilityId === target.id) return res.json({ success: true, batch });
+  batch.facilityId = target.id;
+  stockMovementsState.unshift(newMovement({
+    type: 'TRANSFER',
+    sku: batch.sku,
+    itemName: batch.itemName,
+    batchNo: batch.batchNo,
+    fromLocation: from ? from.code : '-',
+    toLocation: target.code,
+    quantity: batch.quantityOnHand,
+    operator: me.name,
+    referenceDoc: 'Facility change'
+  }));
+  auditLogsState.unshift({
+    id: `AUD-${uid()}`,
+    timestamp: nowStamp(),
+    userId: me.id,
+    userName: me.name,
+    userRole: me.role,
+    actionCategory: 'INVENTORY',
+    actionType: 'LOT_FACILITY_CHANGED',
+    targetEntity: `${batch.sku} / ${batch.batchNo}`,
+    details: `Moved lot ${batch.batchNo} (${batch.quantityOnHand} on hand) from ${from ? from.name : 'no facility'} to ${target.name}.`,
+    severity: 'INFO'
+  });
+  res.json({ success: true, batch });
+});
+
 // POST /api/inventory/receive - Inbound stock receiving with Batch No & Best Before Date
 app.post('/api/inventory/receive', (req, res) => {
   const { sku, batchNo, manufactureDate, bestBeforeDate, supplier, quantity, unitCost, category } = req.body;
@@ -872,6 +1117,9 @@ app.post('/api/inventory/receive', (req, res) => {
   if (!skuObj) {
     return res.status(404).json({ error: `SKU ${sku} not found.` });
   }
+  if (req.body.facilityId && !findFacility(req.body.facilityId)) {
+    return res.status(400).json({ error: `Facility '${req.body.facilityId}' not found.` });
+  }
 
   if (category) {
     skuObj.category = category;
@@ -891,6 +1139,7 @@ app.post('/api/inventory/receive', (req, res) => {
     bestBeforeDate,
     supplier: supplier || 'Standard Supplier',
     locationId,
+    facilityId: resolveFacilityId(req.body.facilityId),
     quantityOnHand: qty,
     quantityAllocated: 0,
     quantityAvailable: qty,
@@ -1044,7 +1293,8 @@ app.post("/api/integration/mes/finished-goods", (req, res) => {
         bestBeforeDate: expiryDate,
         supplier: "In-house production (MES)",
         locationId: resolveBinId(undefined) || UNASSIGNED_BIN_ID,
-        // MES lots land in bin "0" until bins are used
+        // MES lots land in bin "0" (bins are not used) and in the default facility
+        facilityId: defaultFacilityId(),
         quantityOnHand: qty,
         quantityAllocated: 0,
         quantityAvailable: wantHold ? 0 : qty,
@@ -1405,7 +1655,7 @@ app.post('/api/inventory/outbound', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-OPERATOR-101',
     userName: opName,
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'STOCK_OUT_DISPATCH',
     targetEntity: `${sku} / ${targetBatch.batchNo}`,
@@ -1506,6 +1756,7 @@ app.post('/api/inventory/adjust', (req, res) => {
       bestBeforeDate: new Date(Date.now() + 180 * 24 * 3600 * 1000).toISOString().split('T')[0],
       supplier: 'Stock Take Adjustment',
       locationId: SHOW_BIN_LOCATIONS ? locationId || 'BAY-ADJ-01' : UNASSIGNED_BIN_ID,
+      facilityId: resolveFacilityId(req.body.facilityId),
       quantityOnHand: newQty,
       quantityAllocated: 0,
       quantityAvailable: newQty,
@@ -1539,7 +1790,7 @@ app.post('/api/inventory/adjust', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-AUDITOR-202',
     userName: operator || 'Stock Take Auditor',
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'STOCK_ADJUSTED',
     targetEntity: sku,
@@ -1612,6 +1863,7 @@ app.post('/api/inventory/import-skus', (req, res) => {
       bestBeforeDate: bestBefore || new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
       supplier: 'Opening Balance',
       locationId: UNASSIGNED_BIN_ID,
+      facilityId: defaultFacilityId(),
       quantityOnHand: qty,
       quantityAllocated: 0,
       quantityAvailable: qty,
@@ -1713,7 +1965,7 @@ app.post('/api/inventory/import-skus', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-CSV-IMP',
     userName: operator || 'System Admin',
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'SKU_CREATED',
     targetEntity: 'SKU Catalog CSV Bulk Import',
@@ -1773,6 +2025,8 @@ app.post('/api/inventory/import-batches', (req, res) => {
 
     const skuObj = skusState.find((s) => s.sku === skuCode);
     if (!skuObj) return reject(`SKU ${skuCode} is not in the catalog. Import the SKU first.`);
+    const facilityText = String(item.facility ?? item.facilityId ?? '').trim();
+    if (facilityText && !findFacility(facilityText)) return reject(`Facility '${facilityText}' not found. Use a facility code or name from Inventory > Facilities.`);
 
     const cost = Number(item.unitCost) || 14.5;
     const mfgDate = item.manufactureDate || todayStr();
@@ -1792,6 +2046,7 @@ app.post('/api/inventory/import-batches', (req, res) => {
       bestBeforeDate: bbdDate,
       supplier: String(item.supplier || 'CSV Import Supplier').trim(),
       locationId: SHOW_BIN_LOCATIONS ? String(item.locationId || 'BAY-MAIN').trim() : UNASSIGNED_BIN_ID,
+      facilityId: resolveFacilityId(facilityText),
       quantityOnHand: qty,
       quantityAllocated: 0,
       quantityAvailable: status === 'ACTIVE' ? qty : 0,
@@ -1831,7 +2086,7 @@ app.post('/api/inventory/import-batches', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-CSV-IMP',
     userName: operator || 'System Admin',
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'INBOUND_RECEIVED',
     targetEntity: 'Batch Lots CSV Bulk Import',
@@ -2395,7 +2650,7 @@ app.post('/api/facilities', (req, res) => {
   }
 
   const newFacility: WarehouseFacility = {
-    id: `FAC-${String(facilitiesState.length + 1).padStart(2, '0')}`,
+    id: numId('FAC', facilitiesState), // never reuses an id (lots point to it)
     code: String(code).trim().toUpperCase(),
     name: String(name).trim(),
     address: address || '',
@@ -2435,7 +2690,8 @@ app.put('/api/facilities/:id', (req, res) => {
 
   facilitiesState[index] = {
     ...facilitiesState[index],
-    ...req.body
+    ...req.body,
+    id: facilitiesState[index].id // lots point to the id, so it never changes
   };
 
   const timestampStr = nowStamp();
@@ -2465,7 +2721,21 @@ app.delete('/api/facilities/:id', (req, res) => {
     return res.status(404).json({ error: `Facility '${decodedId}' not found.` });
   }
 
+  const facId = facilitiesState[index].id;
+  const lotsHere = batchesState.filter((b) => b.facilityId === facId && b.quantityOnHand !== 0);
+  if (lotsHere.length > 0) {
+    return res.status(400).json({
+      error: `Facility '${facilitiesState[index].name}' still holds ${lotsHere.length} lot(s) with stock. Move or use up that stock first.`
+    });
+  }
+  if (facilitiesState.length <= 1) {
+    return res.status(400).json({ error: 'Keep at least one facility: every lot must belong to one.' });
+  }
   const deletedFacility = facilitiesState.splice(index, 1)[0];
+  // Empty lots of the deleted facility move to the default facility.
+  batchesState.forEach((b) => {
+    if (b.facilityId === facId) b.facilityId = defaultFacilityId();
+  });
 
   const timestampStr = nowStamp();
   auditLogsState.unshift({
@@ -2645,7 +2915,7 @@ app.post('/api/purchase-orders', (req, res) => {
     totalCost: finalQty * finalCost,
     expectedDeliveryDate: expectedDeliveryDate || new Date(Date.now() + 5 * 86400000).toISOString().split('T')[0],
     status: 'ISSUED',
-    generatedBy: generatedBy || 'Warehouse Manager',
+    generatedBy: generatedBy || 'Warehouse',
     destinationLocationId: SHOW_BIN_LOCATIONS ? destinationLocationId || matchedBatch?.locationId || 'A-01-01' : UNASSIGNED_BIN_ID,
     notes: notes || `Auto-PO generated for SKU ${sku} due to low stock / reorder threshold reached.`
   };
@@ -2657,7 +2927,7 @@ app.post('/api/purchase-orders', (req, res) => {
     id: `AUD-${uid()}`,
     timestamp: timestampStr,
     userId: 'USR-ADMIN-101',
-    userName: generatedBy || 'Warehouse Manager',
+    userName: generatedBy || 'Warehouse',
     userRole: 'Admin',
     actionCategory: 'INBOUND',
     actionType: 'PURCHASE_ORDER_GENERATED',
@@ -2688,7 +2958,7 @@ app.delete('/api/purchase-orders/:id', (req, res) => {
     id: `AUD-${uid()}`,
     timestamp: timestampStr,
     userId: 'USR-ADMIN-101',
-    userName: 'Warehouse Manager',
+    userName: 'Warehouse',
     userRole: 'Admin',
     actionCategory: 'INBOUND',
     actionType: 'PURCHASE_ORDER_DELETED',
@@ -2711,7 +2981,7 @@ app.delete('/api/stock-movements', (req, res) => {
     id: `AUD-${uid()}`,
     timestamp: timestampStr,
     userId: 'USR-ADMIN-101',
-    userName: 'Warehouse Manager',
+    userName: 'Warehouse',
     userRole: 'Admin',
     actionCategory: 'INVENTORY',
     actionType: 'STOCK_MOVEMENTS_CLEARED',
@@ -2728,6 +2998,11 @@ app.delete('/api/stock-movements', (req, res) => {
 // USER PROFILE MANAGEMENT API ROUTES
 // ==========================================
 
+/** Is this one of the roles in the Role Permissions Matrix? */
+function roleExists(role: unknown): boolean {
+  return typeof role === 'string' && Object.prototype.hasOwnProperty.call(rolePermsState, role);
+}
+
 // GET /api/users - Fetch all team member profiles (never includes password data)
 app.get('/api/users', (req, res) => {
   res.json(usersState.map(publicUser));
@@ -2740,7 +3015,7 @@ app.post('/api/users', (req, res) => {
   if (!name || !name.trim() || !email || !email.trim() || !role) {
     return res.status(400).json({ error: 'Name, email, and role are required fields.' });
   }
-  if (!['Admin', 'Warehouse Manager', 'Picker', 'Receiver'].includes(role)) {
+  if (!roleExists(role)) {
     return res.status(400).json({ error: `Unknown role '${role}'.` });
   }
   const problem = passwordProblem(password);
@@ -2757,7 +3032,8 @@ app.post('/api/users', (req, res) => {
     department: department?.trim() || 'Warehouse Operations',
     shift: shift?.trim() || 'First Shift (07:00 - 15:30)',
     badgeCode: badgeCode?.trim() || `BDG-${Math.floor(1000 + Math.random() * 9000)}`,
-    passwordHash: hashPassword(password)
+    passwordHash: hashPassword(password),
+    mustChangePassword: true // the starting password is temporary
   };
 
   usersState.push(newUser);
@@ -2795,7 +3071,7 @@ app.put('/api/users/:id', (req, res) => {
     if (role !== undefined && role !== caller.role) return res.status(403).json({ error: 'Only an administrator can change a role.' });
     if (password) return res.status(403).json({ error: 'Use "Change password" to change your own password.' });
   }
-  if (role !== undefined && !['Admin', 'Warehouse Manager', 'Picker', 'Receiver'].includes(role)) {
+  if (role !== undefined && !roleExists(role)) {
     return res.status(400).json({ error: `Unknown role '${role}'.` });
   }
   if (password !== undefined && password !== '') {
@@ -2820,7 +3096,9 @@ app.put('/api/users/:id', (req, res) => {
     department: department !== undefined ? department.trim() : existingUser.department,
     shift: shift !== undefined ? shift.trim() : existingUser.shift,
     badgeCode: badgeCode !== undefined ? badgeCode.trim() : existingUser.badgeCode,
-    passwordHash: password ? hashPassword(password) : existingUser.passwordHash
+    passwordHash: password ? hashPassword(password) : existingUser.passwordHash,
+    // A password set by an Admin for someone else is temporary; setting your own is not.
+    mustChangePassword: password ? caller.id !== id : existingUser.mustChangePassword
   };
 
   usersState[userIndex] = updatedUser;
@@ -3002,7 +3280,7 @@ app.post('/api/matrix/sync', (req, res) => {
     timestamp: timestampStr,
     userId: 'USR-ADMIN-101',
     userName: 'System Admin',
-    userRole: 'Warehouse Manager',
+    userRole: 'Warehouse',
     actionCategory: 'INVENTORY',
     actionType: 'MATRIX_SYNCED',
     targetEntity: 'Catcher Gourmet Internal Sheet Balance Matrix',
@@ -3954,6 +4232,9 @@ function getAgentContext(): AgentContext {
     stockMovements: stockMovementsState,
     auditLogs: auditLogsState,
     allowNegativeStock,
+    resolveFacilityId,
+    findFacilityId: (given?: string) => findFacility(given)?.id,
+    facilityName: (id?: string) => facilitiesState.find((f) => f.id === id)?.name || 'No facility',
     configuredSqlServer,
     sqlConnectionError,
     getGenAIClient,
@@ -3962,11 +4243,11 @@ function getAgentContext(): AgentContext {
   };
 }
 
-// GET /api/agent/key - View active AI Agent API key (Admin / Warehouse Manager)
+// GET /api/agent/key - View active AI Agent API key (Admin only)
 app.get('/api/agent/key', (req, res) => {
   const me = (req as any).user as StoredUser;
-  if (me.role !== 'Admin' && me.role !== 'Warehouse Manager') {
-    return res.status(403).json({ error: 'Only Admin and Warehouse Manager can access AI Agent API credentials.' });
+  if (me.role !== 'Admin') {
+    return res.status(403).json({ error: 'Only an Admin can see the AI Agent API key.' });
   }
   const host = req.get('host') || 'localhost:3000';
   const protocol = req.protocol || 'http';
@@ -4144,6 +4425,7 @@ When the user asks about an item, batch, or recommendation, provide exact, actio
 
 async function startServer() {
   await initialize();
+  writeResetKeyFile();
 
   // Test-only switch (never enabled in production): make the next database write fail,
   // to prove that a failed write leaves nothing half-saved.
