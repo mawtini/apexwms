@@ -46,9 +46,13 @@ and say which file to change and why.
 
 ## Workflow
 change → test at localhost:3000 → `npm test` → commit → push → deploy to the server
-(back up DBs and `C:\ApexWMS\service`, pull, build, copy `server.cjs` + `dist` (+ `deploy\windows\reset-password.cjs` the first time), restart ApexWMS (on the laptop it was the
-scheduled task "ApexWMS Service"; confirm the name on the server at the first deploy), check from another PC) → tag the version (`wms-main-q`, ...).
-Current deployed version: tag `wms-main-p`.
+(back up the ApexWMS SQL Server database (SSMS) and the MES PostgreSQL database (`pg_dump`, on the PostgreSQL port
+from the MES `.env`, not the MES web port 3100) into `C:\ApexWMS\backups`, copy `C:\ApexWMS\service` to a backup folder,
+`git pull` on main, `npm ci`, `npm test`, `npm run build`, `npm run build:service`, stop the scheduled task "ApexWMS Service"
+on the server, copy `dist-service\server.cjs` (not `dist\server.cjs`) and the `dist` folder into `C:\ApexWMS\service`,
+start the task, check `service.log`, check from another PC) → tag the version (`wms-main-r`, ...).
+Everyone uses ApexWMS in the browser; the desktop app (own copy of the screens) is not used, so no reinstall is needed.
+Current deployed version: tag `wms-main-q` (deployed 2026-12-22).
 
 ## History and decisions
 See the claude.ai Project "Warehouse Management System", doc `claude/MES-ApexWMS-integration.md`.
