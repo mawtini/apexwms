@@ -17,10 +17,10 @@ type ImportType = 'SKU' | 'BATCH';
 type DuplicateMode = 'OVERWRITE' | 'SKIP_EXISTING' | 'MERGE_STOCK';
 
 // Sample CSV Template Contents
-const SKU_CSV_TEMPLATE = `sku,name,category,minStockLevel,reorderQuantity,unitCost,unit,storageZone,description,initialQty
-CG-SAUCE-05,Catcher Gourmet Vanilla Bean Sauce,Sauces,15,50,14.50,Bottle,DRY,Rich natural vanilla bean dessert sauce,100
-CG-SYRUP-09,Catcher Gourmet Hazelnut Flavored Syrup,Syrups,20,60,18.00,Bottle,DRY,Aromatic hazelnut specialty syrup,150
-CG-POWDER-04,Catcher Gourmet Dark Cocoa Powder,Powders,10,30,22.50,Canister,DRY,Premium Dutch-processed dark cocoa,45`;
+const SKU_CSV_TEMPLATE = `sku,name,category,minStockLevel,reorderQuantity,unitCost,unit,description,initialQty
+CG-SAUCE-05,Catcher Gourmet Vanilla Bean Sauce,Sauces,15,50,14.50,Bottle,Rich natural vanilla bean dessert sauce,100
+CG-SYRUP-09,Catcher Gourmet Hazelnut Flavored Syrup,Syrups,20,60,18.00,Bottle,Aromatic hazelnut specialty syrup,150
+CG-POWDER-04,Catcher Gourmet Dark Cocoa Powder,Powders,10,30,22.50,Canister,Premium Dutch-processed dark cocoa,45`;
 
 // facility = the facility code or name from Inventory > Facilities (empty = the default facility)
 const BATCH_CSV_TEMPLATE = `batchNo,sku,manufactureDate,bestBeforeDate,quantityOnHand,facility,supplier,unitCost,notes
@@ -464,7 +464,7 @@ export const CsvImportModal: React.FC<CsvImportModalProps> = ({
               onChange={handleTextChange}
               placeholder={
                 importType === 'SKU'
-                  ? 'sku,name,category,minStockLevel,reorderQuantity,unitCost,unit,storageZone,initialQty\nCG-SAUCE-05,Catcher Gourmet Vanilla Bean Sauce,Sauces,15,50,14.50,Bottle,DRY,100'
+                  ? 'sku,name,category,minStockLevel,reorderQuantity,unitCost,unit,initialQty\nCG-SAUCE-05,Catcher Gourmet Vanilla Bean Sauce,Sauces,15,50,14.50,Bottle,100'
                   : 'batchNo,sku,manufactureDate,bestBeforeDate,quantityOnHand,facility,supplier\nBATCH-2026-901,CG-SAUCE-01,2026-02-01,2027-02-01,120,MDC-01,Catcher Gourmet Mfg'
               }
               className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs font-mono text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500"

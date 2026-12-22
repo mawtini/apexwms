@@ -1093,6 +1093,11 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
     const f = facilities.find((x) => x.id === id);
     return f ? f.name : 'No facility';
   };
+  // Facilities where a SKU currently has stock (a SKU's lots can be in several facilities).
+  const skuFacilityNames = (skuCode: string) => {
+    const ids = Array.from(new Set(batches.filter((b) => b.sku === skuCode && b.quantityOnHand !== 0).map((b) => b.facilityId as string | undefined)));
+    return ids.length ? ids.map((id) => facilityLabel(id as string | undefined)).join(', ') : 'No stock';
+  };
   const handleMoveLotFacility = async (batch: Batch, facilityId: string) => {
     if (!facilityId || facilityId === batch.facilityId) return;
     if (!window.confirm(`Move lot ${batch.batchNo} (${batch.quantityOnHand} on hand) from ${facilityLabel(batch.facilityId)} to ${facilityLabel(facilityId)}?`)) return;
@@ -2134,7 +2139,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                     {/* Bottom Actions */}
                     <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                       <div className="text-[11px] font-mono text-slate-500">
-                        Zone: <span className="text-slate-800 font-bold">{sku.storageZone}</span>
+                        Facility: <span className="text-slate-800 font-bold">{skuFacilityNames(sku.sku)}</span>
                       </div>
 
                       <div className="flex items-center space-x-1.5">
@@ -2194,7 +2199,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                       <th className="p-3.5">SKU Code</th>
                       <th className="p-3.5">Product Item Name</th>
                       <th className="p-3.5">Category</th>
-                      <th className="p-3.5">Storage Zone</th>
+                      <th className="p-3.5">Facility</th>
                       <th className="p-3.5 text-right">Stock On-Hand</th>
                       <th className="p-3.5 text-right">Reorder Pt</th>
                       <th className="p-3.5 text-right">Safety Stock</th>
@@ -2221,7 +2226,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                               <span>{sku.category}</span>
                             </span>
                           </td>
-                          <td className="p-3.5 font-mono text-slate-600 font-semibold">{sku.storageZone}</td>
+                          <td className="p-3.5 text-slate-600 font-semibold">{skuFacilityNames(sku.sku)}</td>
                           <td className={`p-3.5 text-right font-mono font-extrabold text-sm ${isReorderNeeded ? 'text-amber-700' : 'text-slate-900'}`}>
                             {stock} <span className="text-xs font-normal text-slate-500">{sku.unit}</span>
                           </td>
@@ -2358,7 +2363,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                             </div>
 
                             <div className="pt-2 border-t border-slate-200/80 flex items-center justify-between gap-1">
-                              <span className="text-[10px] font-mono text-slate-500">Zone: {sku.storageZone}</span>
+                              <span className="text-[10px] font-mono text-slate-500">Facility: {skuFacilityNames(sku.sku)}</span>
                               <div className="flex items-center space-x-1">
                                 <button
                                   onClick={() => handleOpenStockTakeModal(sku.sku)}
@@ -3344,7 +3349,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
               <div className="flex items-center justify-between">
                 <div>
                   <span className="font-bold text-slate-900 text-base block">{selectedPoSku.name}</span>
-                  <span className="text-xs font-mono text-slate-500">{selectedPoSku.category} • Storage: {selectedPoSku.storageZone}</span>
+                  <span className="text-xs font-mono text-slate-500">{selectedPoSku.category}</span>
                 </div>
                 <span className="text-xs font-mono text-purple-800 bg-purple-100 px-2.5 py-1 rounded-md border border-purple-200 font-bold">
                   {selectedPoSku.sku}
@@ -3655,7 +3660,6 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center space-x-3 text-2xs font-mono text-slate-600">
-                    <span>Storage Zone: <strong className="text-slate-800">{selectedInboundSkuObj.storageZone}</strong></span>
                     <span>Reorder Point: <strong className="text-slate-800">{selectedInboundSkuObj.reorderPoint}</strong></span>
                   </div>
                 </div>
@@ -3941,19 +3945,6 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Storage Zone</label>
-                  <select
-                    value={skuStorageZone}
-                    onChange={(e) => setSkuStorageZone(e.target.value as any)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-purple-500"
-                  >
-                    <option value="COLD_STORAGE">Cold Storage (Aisle A)</option>
-                    <option value="HIGH_VELOCITY">High Velocity (Aisle B)</option>
-                    <option value="DRY">Dry Storage (Aisle C)</option>
-                    <option value="HAZMAT">Pharma / Hazmat (Aisle D)</option>
-                  </select>
-                </div>
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">Barcode / EAN (Optional)</label>
@@ -4131,21 +4122,6 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">Storage Zone</label>
-                  <select
-                    value={editSkuStorageZone}
-                    onChange={(e) => setEditSkuStorageZone(e.target.value as any)}
-                    className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 focus:bg-white focus:outline-none focus:border-purple-500"
-                  >
-                    <option value="COLD_STORAGE">Cold Storage (Aisle A)</option>
-                    <option value="HIGH_VELOCITY">High Velocity (Aisle B)</option>
-                    <option value="DRY">Dry Storage (Aisle C)</option>
-                    <option value="HAZMAT">Pharma / Hazmat (Aisle D)</option>
-                  </select>
-                </div>
-              </div>
 
               <div className="pt-3 border-t border-slate-200 flex justify-end space-x-2">
                 <button
