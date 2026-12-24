@@ -1323,12 +1323,18 @@ app.post("/api/integration/mes/finished-goods", (req, res) => {
       results.push({ lotNumber, status: "CREATED", message: `Received ${qty} ${skuObj.unit || ""}`.trim(), wmsBatchId: newBatch.id });
       continue;
     }
-    if (batch.status === "RECALLED" || batch.status === "EXPIRED") {
+    const notes: string[] = [];
+    const delta = round(qtyProduced - (batch.mesReceivedQty ?? 0));
+    // The MES corrects the cost when the material invoice arrives. 0 = the MES has no cost yet.
+    const newCost = Number(raw?.unitCost);
+    const costChanged = Number.isFinite(newCost) && newCost > 0 && newCost !== batch.unitCost;
+    const onlyCostChanged =
+      costChanged && delta === 0 && batch.bestBeforeDate === expiryDate && wantHold === Boolean(batch.mesHold);
+    // A recalled or expired lot still takes a corrected cost, but nothing else.
+    if ((batch.status === "RECALLED" || batch.status === "EXPIRED") && !onlyCostChanged) {
       fail(`Batch ${lotNumber} is ${batch.status} in ApexWMS; MES changes are not applied. Check it by hand.`);
       continue;
     }
-    const notes: string[] = [];
-    const delta = round(qtyProduced - (batch.mesReceivedQty ?? 0));
     if (delta !== 0) {
       const newOnHand = round(batch.quantityOnHand + delta);
       if (newOnHand < 0 || newOnHand < batch.quantityAllocated) {
@@ -1384,6 +1390,10 @@ app.post("/api/integration/mes/finished-goods", (req, res) => {
         referenceDoc: `MES-QC-${mesBatchNumber || lotNumber}`
       }));
       notes.push("released from hold (MES QC)");
+    }
+    if (costChanged) {
+      notes.push(`unit cost ${batch.unitCost} -> ${newCost}`);
+      batch.unitCost = newCost;
     }
     batch.quantityAvailable = batch.status === "ACTIVE" ? Math.max(0, round(batch.quantityOnHand - batch.quantityAllocated)) : 0;
     if (notes.length) {

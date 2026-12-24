@@ -56,6 +56,15 @@ test('a changed quantity applies only the difference', async () => {
   await send(lot());
   assert.equal((await find())[0].quantityOnHand, 10);
 });
+test('a corrected cost updates the lot; 0 (no cost yet) and other fields change nothing', async () => {
+  const before = (await find())[0];
+  assert.equal((await send(lot({ unitCost: 5.5 }))).updated, 1);
+  const after = (await find())[0];
+  assert.deepEqual(after, { ...before, unitCost: 5.5 });
+  assert.equal((await send(lot({ unitCost: 0 }))).unchanged, 1);
+  assert.equal((await find())[0].unitCost, 5.5);
+  assert.equal((await send(lot())).updated, 1);
+});
 test('QC hold quarantines the lot and release frees it', async () => {
   await send(lot({ qcStatus: 'Quarantined' }));
   let b = (await find())[0];
