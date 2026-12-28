@@ -1095,7 +1095,7 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
       {/* CREATE NEW SALES ORDER MODAL */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-3xl overflow-hidden my-8">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-6xl overflow-hidden my-8">
             
             <div className="p-5 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
               <div className="flex items-center space-x-2">

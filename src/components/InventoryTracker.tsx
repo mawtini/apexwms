@@ -3332,7 +3332,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* GENERATE PURCHASE ORDER MODAL */}
       {selectedPoSku && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative space-y-5 animate-fade-in text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative space-y-5 animate-fade-in text-slate-900">
             <button
               onClick={() => setSelectedPoSku(null)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200"
@@ -3590,7 +3590,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Inbound Stock Modal */}
       {showInboundModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl relative text-slate-900">
             <button
               onClick={() => setShowInboundModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg"
@@ -3807,7 +3807,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Create New SKU Master Item Modal */}
       {showCreateSkuModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-6 shadow-2xl relative text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative text-slate-900">
             <button
               onClick={() => setShowCreateSkuModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg"
@@ -3988,7 +3988,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Edit SKU & Category Modal */}
       {showEditSkuModal && editingSku && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-6 shadow-2xl relative text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative text-slate-900">
             <button
               onClick={() => setShowEditSkuModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
@@ -4153,7 +4153,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Global Rename Existing Category Modal */}
       {showRenameCategoryModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl relative text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-6 shadow-2xl relative text-slate-900">
             <button
               onClick={() => setShowRenameCategoryModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
@@ -4275,7 +4275,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Stock Take Adjustment Modal */}
       {showStockTakeModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-slate-900 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative text-slate-900 max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setShowStockTakeModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
@@ -4513,7 +4513,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Create / Edit Putaway Bin Location Modal */}
       {showLocationModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
                 <Building2 className="w-5 h-5 text-teal-600" />
@@ -4644,7 +4644,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Create / Edit Warehouse Facility Modal */}
       {showFacilityModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
                 <Building2 className="w-5 h-5 text-indigo-600" />
@@ -4770,7 +4770,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Create / Edit Storage Zone Modal */}
       {showZoneModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
                 <Layers className="w-5 h-5 text-emerald-600" />

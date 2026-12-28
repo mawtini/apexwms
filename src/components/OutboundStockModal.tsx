@@ -223,7 +223,7 @@ export const OutboundStockModal: React.FC<OutboundStockModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
-      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-3xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-8">
+      <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 w-full max-w-5xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-8">
         
         {/* Header */}
         <div className="bg-gradient-to-r from-rose-900 via-slate-900 to-rose-950 px-6 py-5 text-white flex items-center justify-between border-b border-rose-800/40">

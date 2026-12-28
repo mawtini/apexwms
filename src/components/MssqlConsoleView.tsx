@@ -1901,7 +1901,7 @@ export const MssqlConsoleView: React.FC<MssqlConsoleViewProps> = ({
       )}
       {showManualNoteModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="text-lg font-bold text-slate-900 flex items-center space-x-2">
                 <PlusCircle className="w-5 h-5 text-purple-600" />

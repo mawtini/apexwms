@@ -1142,7 +1142,7 @@ export const RealtimeDashboard: React.FC<RealtimeDashboardProps> = ({
       {/* QUICK ISSUE PO MODAL */}
       {selectedPoSku && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl max-w-md w-full p-6 space-y-4 animate-scaleUp">
+          <div className="bg-white border border-slate-200 rounded-2xl shadow-2xl max-w-2xl w-full p-6 space-y-4 animate-scaleUp">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center space-x-2">
                 <ShoppingCart className="w-5 h-5 text-amber-600" />
