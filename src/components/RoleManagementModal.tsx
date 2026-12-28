@@ -895,7 +895,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
       {/* CREATE NEW TEAM MEMBER MODAL OVERLAY */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative text-slate-900 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full p-6 shadow-2xl relative text-slate-900 space-y-5">
             <button
               onClick={() => setShowCreateModal(false)}
               className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-1.5 rounded-xl bg-slate-100"
@@ -1027,7 +1027,7 @@ export const RoleManagementModal: React.FC<RoleManagementModalProps> = ({
       {/* EDIT TEAM MEMBER PROFILE MODAL OVERLAY */}
       {editingUser && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-3xl max-w-lg w-full p-6 shadow-2xl relative text-slate-900 space-y-5">
+          <div className="bg-white border border-slate-200 rounded-3xl max-w-2xl w-full p-6 shadow-2xl relative text-slate-900 space-y-5">
             <button
               onClick={() => setEditingUser(null)}
               className="absolute top-5 right-5 text-slate-400 hover:text-slate-700 p-1.5 rounded-xl bg-slate-100"

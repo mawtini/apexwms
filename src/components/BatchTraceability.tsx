@@ -1017,7 +1017,7 @@ export const BatchTraceability: React.FC<BatchTraceabilityProps> = ({
       {/* Emergency Quarantine Modal */}
       {showQuarantineModal && (targetQuarantineBatch || activeBatch) && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-rose-300 rounded-2xl max-w-md w-full p-6 shadow-2xl space-y-4 text-slate-900">
+          <div className="bg-white border border-rose-300 rounded-2xl max-w-xl w-full p-6 shadow-2xl space-y-4 text-slate-900">
             <div className="flex items-center space-x-3">
               <div className="p-3 bg-rose-100 rounded-xl text-rose-700 border border-rose-200">
                 <ShieldAlert className="w-6 h-6" />

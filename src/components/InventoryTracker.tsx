@@ -50,6 +50,7 @@ import { InventoryReportGenerator } from './InventoryReportGenerator';
 import { RealtimeDashboard } from './RealtimeDashboard';
 import { CsvImportModal } from './CsvImportModal';
 import { OutboundStockModal } from './OutboundStockModal';
+import { SkuSearchBox } from './SkuSearchBox';
 import { UnitPricingView } from './UnitPricingView';
 import { INITIAL_FACILITIES, INITIAL_ZONES } from '../data/initialData';
 import { SHOW_BIN_LOCATIONS, SHOW_STORAGE_ZONES, resolveBinId } from '../config/binLocations';
@@ -285,7 +286,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
   const [isSubmittingStockTake, setIsSubmittingStockTake] = useState(false);
 
   const handleOpenStockTakeModal = (initialSku?: string, initialBatchNo?: string) => {
-    const selectedSkuCode = initialSku || (skus.length > 0 ? skus[0].sku : '');
+    const selectedSkuCode = initialSku || '';
     setStockTakeSku(selectedSkuCode);
     setStockTakeBatchNo(initialBatchNo || '');
     setStockTakeType('SET_EXACT');
@@ -294,7 +295,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
     const targetBatch = initialBatchNo ? batches.find((b) => b.batchNo === initialBatchNo) : null;
     const currentQty = targetBatch ? targetBatch.quantityOnHand : (targetSku?.exactQty ?? targetSku?.currentQty ?? 0);
 
-    setStockTakeCountedQty(currentQty);
+    setStockTakeCountedQty(selectedSkuCode ? currentQty : '');
     setStockTakeReason('CYCLE_COUNT');
     setStockTakeNotes('');
     setShowStockTakeModal(true);
@@ -302,7 +303,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
 
   const handleStockTakeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!stockTakeSku) {
+    if (!skus.some((s) => s.sku === stockTakeSku)) {
       alert('Please select a valid SKU.');
       return;
     }
@@ -1112,20 +1113,17 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
   const [permissionWarning, setPermissionWarning] = useState<string | null>(null);
 
   // Inbound Form state
-  const [inboundSku, setInboundSku] = useState(skus[0]?.sku || 'SKU-DAIRY-101');
-  const [inboundCategory, setInboundCategory] = useState(skus[0]?.category || 'General Products');
+  const [inboundSku, setInboundSku] = useState('');
+  const [inboundCategory, setInboundCategory] = useState('');
 
   const selectedInboundSkuObj = useMemo(() => {
-    return skus.find((s) => s.sku === inboundSku) || skus[0];
+    return skus.find((s) => s.sku === inboundSku);
   }, [skus, inboundSku]);
 
   // Keep inboundCategory synced with selected SKU if SKU changes
   const handleInboundSkuChange = (newSkuCode: string) => {
     setInboundSku(newSkuCode);
-    const matched = skus.find((s) => s.sku === newSkuCode);
-    if (matched && matched.category) {
-      setInboundCategory(matched.category);
-    }
+    setInboundCategory(skus.find((s) => s.sku === newSkuCode)?.category || '');
   };
   const [inboundBatchNo, setInboundBatchNo] = useState(`B2608-${Math.floor(1000 + Math.random() * 9000)}`);
   const [inboundBbd, setInboundBbd] = useState('2026-09-15');
@@ -1229,11 +1227,8 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       setPermissionWarning(`Role Security Guard: Active role '${currentUser.role}' lacks 'inbound:receive' permission. Ask an Admin to grant it in the Role Permissions Matrix.`);
       return;
     }
-    const currentSkuObj = skus.find((s) => s.sku === inboundSku) || skus[0];
-    if (currentSkuObj) {
-      setInboundSku(currentSkuObj.sku);
-      setInboundCategory(currentSkuObj.category || categoriesList[0] || 'General Products');
-    }
+    // Start empty, so staff always choose the product themselves.
+    handleInboundSkuChange('');
     setPermissionWarning(null);
     setShowInboundModal(true);
   };
@@ -1339,6 +1334,10 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
   const handleInboundSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canReceiveInbound) return;
+    if (!selectedInboundSkuObj) {
+      setFeedbackMsg({ type: 'error', text: 'Please choose a product from the list.' });
+      return;
+    }
     setIsSubmitting(true);
     setFeedbackMsg(null);
 
@@ -3332,7 +3331,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* GENERATE PURCHASE ORDER MODAL */}
       {selectedPoSku && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative space-y-5 animate-fade-in text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl relative space-y-5 animate-fade-in text-slate-900">
             <button
               onClick={() => setSelectedPoSku(null)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1.5 rounded-lg bg-slate-100 hover:bg-slate-200"
@@ -3590,7 +3589,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Inbound Stock Modal */}
       {showInboundModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full max-h-[90vh] overflow-y-auto p-6 shadow-2xl relative text-slate-900">
             <button
               onClick={() => setShowInboundModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg"
@@ -3621,22 +3620,17 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
             )}
 
             <form onSubmit={handleInboundSubmit} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div className="md:col-span-2">
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    1. Select SKU Product ({skus.length} catalog items)
+                    1. Search SKU Product ({skus.length} catalog items)
                   </label>
-                  <select
+                  <SkuSearchBox
+                    skus={skus}
                     value={inboundSku}
-                    onChange={(e) => handleInboundSkuChange(e.target.value)}
+                    onChange={handleInboundSkuChange}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500"
-                  >
-                    {skus.map((sku) => (
-                      <option key={sku.sku} value={sku.sku}>
-                        {sku.name} ({sku.sku})
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 <div>
@@ -3648,6 +3642,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                     onChange={(e) => setInboundCategory(e.target.value)}
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:border-blue-500"
                   >
+                    {!inboundCategory && <option value="">-- Set by product --</option>}
                     {categoriesList.map((cat) => (
                       <option key={cat} value={cat}>
                         {cat}
@@ -3807,7 +3802,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Create New SKU Master Item Modal */}
       {showCreateSkuModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-6 shadow-2xl relative text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative text-slate-900">
             <button
               onClick={() => setShowCreateSkuModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg"
@@ -3988,7 +3983,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Edit SKU & Category Modal */}
       {showEditSkuModal && editingSku && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-6 shadow-2xl relative text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative text-slate-900">
             <button
               onClick={() => setShowEditSkuModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
@@ -4153,7 +4148,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Global Rename Existing Category Modal */}
       {showRenameCategoryModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl relative text-slate-900">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-xl w-full p-6 shadow-2xl relative text-slate-900">
             <button
               onClick={() => setShowRenameCategoryModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
@@ -4275,7 +4270,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Stock Take Adjustment Modal */}
       {showStockTakeModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-lg w-full p-6 shadow-2xl relative text-slate-900 max-h-[90vh] overflow-y-auto">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-3xl w-full p-6 shadow-2xl relative text-slate-900 max-h-[90vh] overflow-y-auto">
             <button
               onClick={() => setShowStockTakeModal(false)}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer"
@@ -4299,22 +4294,17 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
               {/* Target SKU Selection */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">Target Product SKU</label>
-                <select
+                <SkuSearchBox
+                  skus={skus}
                   value={stockTakeSku}
-                  onChange={(e) => {
-                    const newSku = e.target.value;
+                  onChange={(newSku) => {
                     setStockTakeSku(newSku);
                     const availBatches = batches.filter((b) => b.sku === newSku);
                     setStockTakeBatchNo(availBatches.length > 0 ? availBatches[0].batchNo : '');
+                    setStockTakeCountedQty(''); // a count belongs to one product
                   }}
                   className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-sm text-slate-900 font-bold focus:bg-white focus:outline-none focus:border-amber-500"
-                >
-                  {skus.map((s) => (
-                    <option key={s.sku} value={s.sku}>
-                      {s.sku} — {s.name} ({s.category})
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               {/* Target Batch Selection */}
@@ -4409,7 +4399,9 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 const unitCost = targetSkuObj?.unitCost ?? 14.5;
 
                 let calculatedVariance = 0;
-                if (stockTakeType === 'SET_EXACT') {
+                if (stockTakeCountedQty === '') {
+                  calculatedVariance = 0; // nothing counted yet
+                } else if (stockTakeType === 'SET_EXACT') {
                   calculatedVariance = valInput - currentQty;
                 } else if (stockTakeType === 'ADD') {
                   calculatedVariance = valInput;
@@ -4513,7 +4505,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Create / Edit Putaway Bin Location Modal */}
       {showLocationModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
                 <Building2 className="w-5 h-5 text-teal-600" />
@@ -4644,7 +4636,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Create / Edit Warehouse Facility Modal */}
       {showFacilityModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
                 <Building2 className="w-5 h-5 text-indigo-600" />
@@ -4770,7 +4762,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       {/* Create / Edit Storage Zone Modal */}
       {showZoneModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
+          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full p-6 shadow-2xl text-slate-900 space-y-4 animate-fade-in">
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <div className="flex items-center space-x-2">
                 <Layers className="w-5 h-5 text-emerald-600" />

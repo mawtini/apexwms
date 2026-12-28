@@ -38,6 +38,7 @@ import {
 import { ProductSKU, PickOrder, OrderItem, Batch, AuditCategory, CustomerProfile } from '../types/wms';
 import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
 import { OutboundStockModal } from './OutboundStockModal';
+import { SkuSearchBox } from './SkuSearchBox';
 import {
   createSalesOrder,
   updateSalesOrderAllocation,
@@ -67,6 +68,10 @@ interface SalesOrderManagerProps {
   customRolePermissions?: Record<UserRole, WmsPermission[]>;
 }
 
+// Each row keeps its own id, so removing a row never mixes up the text typed in the others.
+let lastRowId = 0;
+const newItemRow = (qty: number, remark = '') => ({ id: ++lastRowId, sku: '', orderQty: qty, allocQty: qty, remark });
+
 export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
   orders,
   skus,
@@ -95,9 +100,7 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
   const [newDeliveryDate, setNewDeliveryDate] = useState('2026-08-10');
   const [newPriority, setNewPriority] = useState<'NORMAL' | 'HIGH' | 'URGENT'>('URGENT');
   const [newRemark, setNewRemark] = useState('');
-  const [newItemRows, setNewItemRows] = useState<Array<{ sku: string; orderQty: number; allocQty: number; remark: string }>>([
-    { sku: 'ML221101', orderQty: 50, allocQty: 50, remark: 'Initial order allocation' }
-  ]);
+  const [newItemRows, setNewItemRows] = useState(() => [newItemRow(50, 'Initial order allocation')]);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
 
@@ -498,7 +501,7 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
 
   // Modal item row management
   const handleAddModalRow = () => {
-    setNewItemRows((prev) => [...prev, { sku: skus[0]?.sku || 'ML121101', orderQty: 10, allocQty: 10, remark: '' }]);
+    setNewItemRows((prev) => [...prev, newItemRow(10)]);
   };
 
   const handleRemoveModalRow = (index: number) => {
@@ -516,6 +519,10 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
     e.preventDefault();
     if (!newCustomerName.trim() || newItemRows.length === 0) {
       alert('Please fill in Customer Name and add at least 1 item row.');
+      return;
+    }
+    if (newItemRows.some((r) => !skus.some((s) => s.sku === r.sku))) {
+      alert('Please choose a product from the list for every item row.');
       return;
     }
 
@@ -549,7 +556,7 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
       setNewCustomerName('San Francisco Coffee Outlets');
       setNewSoNumber(`SO-2026-${Math.floor(8000 + Math.random() * 1000)}`);
       setNewPoNumber(`PO-SFC-${Math.floor(1000 + Math.random() * 9000)}`);
-      setNewItemRows([{ sku: 'ML221101', orderQty: 30, allocQty: 30, remark: '' }]);
+      setNewItemRows([newItemRow(30)]);
       await onRefresh();
     } catch (err: any) {
       alert(`Failed to create sales order: ${err.message}`);
@@ -1095,7 +1102,7 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
       {/* CREATE NEW SALES ORDER MODAL */}
       {showCreateModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-3xl overflow-hidden my-8">
+          <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-6xl overflow-hidden my-8">
             
             <div className="p-5 bg-gradient-to-r from-slate-900 to-indigo-950 text-white flex items-center justify-between">
               <div className="flex items-center space-x-2">
@@ -1238,7 +1245,7 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-100 text-slate-700 font-mono text-[11px] font-bold uppercase">
                       <tr>
-                        <th className="p-2.5 border-r border-slate-200">SKU Item</th>
+                        <th className="p-2.5 border-r border-slate-200 w-2/5">SKU Item</th>
                         <th className="p-2.5 border-r border-slate-200 text-right">Avail Stock</th>
                         <th className="p-2.5 border-r border-slate-200 text-right">Order Qty (CTN)</th>
                         <th className="p-2.5 border-r border-slate-200 text-right">Allocate Qty (CTN)</th>
@@ -1252,20 +1259,15 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
                         const currentAvailable = matchedSku ? (matchedSku.stockIn ?? matchedSku.currentQty ?? 0) - (matchedSku.stockOut ?? 0) - (matchedSku.reserved || 0) : 0;
 
                         return (
-                          <tr key={idx} className="hover:bg-slate-50">
+                          <tr key={row.id} className="hover:bg-slate-50">
                             
                             <td className="p-2 border-r border-slate-200">
-                              <select
+                              <SkuSearchBox
+                                skus={skus}
                                 value={row.sku}
-                                onChange={(e) => handleModalRowChange(idx, 'sku', e.target.value)}
+                                onChange={(sku) => handleModalRowChange(idx, 'sku', sku)}
                                 className="w-full px-2 py-1 bg-white border border-slate-300 rounded font-mono text-xs font-bold focus:ring-1 focus:ring-indigo-500 focus:outline-none"
-                              >
-                                {skus.map((s) => (
-                                  <option key={s.sku} value={s.sku}>
-                                    {s.sku} - {s.name}
-                                  </option>
-                                ))}
-                              </select>
+                              />
                             </td>
 
                             <td className={`p-2 border-r border-slate-200 text-right font-mono font-bold ${currentAvailable < 0 ? 'text-rose-600 bg-rose-50 font-extrabold' : 'text-slate-700'}`}>

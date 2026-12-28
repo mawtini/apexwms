@@ -19,6 +19,7 @@ import {
 import { Batch, Location, ProductSKU, PickOrder, WarehouseFacility } from '../types/wms';
 import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
 import { receiveInboundStock } from '../services/api';
+import { SkuSearchBox } from './SkuSearchBox';
 import { SHOW_BIN_LOCATIONS, resolveBinId } from '../config/binLocations';
 
 interface MobileFloorViewProps {
@@ -53,8 +54,8 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
   const canPick = hasPermission(currentUser.role, 'orders:pick', customRolePermissions);
 
   // Mobile Inbound state
-  const [mSku, setMSku] = useState(skus[0]?.sku || 'SKU-DAIRY-101');
-  const [mCategory, setMCategory] = useState(skus[0]?.category || 'General Products');
+  const [mSku, setMSku] = useState('');
+  const [mCategory, setMCategory] = useState('');
 
   const mobileCategoriesList = useMemo(() => {
     return Array.from(new Set(skus.map((s) => s.category).filter(Boolean))).sort();
@@ -62,10 +63,7 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
 
   const handleMSkuChange = (newCode: string) => {
     setMSku(newCode);
-    const matched = skus.find((s) => s.sku === newCode);
-    if (matched && matched.category) {
-      setMCategory(matched.category);
-    }
+    setMCategory(skus.find((s) => s.sku === newCode)?.category || '');
   };
   const [mBatch, setMBatch] = useState(`MOB-B2608-${Math.floor(100 + Math.random() * 900)}`);
   const [mBbd, setMBbd] = useState('2026-09-30');
@@ -154,6 +152,10 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
   const handleMobileInbound = async (e: React.FormEvent) => {
     e.preventDefault();
     setMFeedback(null);
+    if (!skus.some((s) => s.sku === mSku)) {
+      setMFeedback('❌ Please choose a product from the list.');
+      return;
+    }
     try {
       await receiveInboundStock({
         sku: mSku,
@@ -357,18 +359,13 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
 
             <div className="space-y-2.5">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-700 mb-1">1. Choose SKU Product ({skus.length} catalog items)</label>
-                <select
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">1. Search SKU Product ({skus.length} catalog items)</label>
+                <SkuSearchBox
+                  skus={skus}
                   value={mSku}
-                  onChange={(e) => handleMSkuChange(e.target.value)}
+                  onChange={handleMSkuChange}
                   className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs text-slate-900 font-medium focus:ring-2 focus:ring-blue-500"
-                >
-                  {skus.map((s) => (
-                    <option key={s.sku} value={s.sku}>
-                      {s.name} ({s.sku})
-                    </option>
-                  ))}
-                </select>
+                />
               </div>
 
               <div>
@@ -378,6 +375,7 @@ export const MobileFloorView: React.FC<MobileFloorViewProps> = ({
                   onChange={(e) => setMCategory(e.target.value)}
                   className="w-full bg-white border border-slate-300 rounded-xl p-2.5 text-xs font-medium text-slate-900 focus:ring-2 focus:ring-blue-500"
                 >
+                  {!mCategory && <option value="">-- Set by product --</option>}
                   {mobileCategoriesList.map((cat) => (
                     <option key={cat} value={cat}>
                       {cat}
