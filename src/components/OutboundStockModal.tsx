@@ -20,6 +20,7 @@ import {
 import { ProductSKU, Batch, PickOrder } from '../types/wms';
 import { UserProfile } from '../types/roles';
 import { outboundStock } from '../services/api';
+import { SkuSearchBox } from './SkuSearchBox';
 
 interface OutboundStockModalProps {
   isOpen: boolean;
@@ -67,7 +68,7 @@ export const OutboundStockModal: React.FC<OutboundStockModalProps> = ({
 
   // Form State
   const [selectedOrderId, setSelectedOrderId] = useState<string>(initialOrderId || '');
-  const [selectedSku, setSelectedSku] = useState<string>(initialSku || skus[0]?.sku || '');
+  const [selectedSku, setSelectedSku] = useState<string>(initialSku || '');
   const [selectedBatchNo, setSelectedBatchNo] = useState<string>(initialBatchNo || 'AUTO_FEFO');
   const [quantity, setQuantity] = useState<number>(1);
   const [outboundPurpose, setOutboundPurpose] = useState<string>(
@@ -89,19 +90,16 @@ export const OutboundStockModal: React.FC<OutboundStockModalProps> = ({
         setOutboundMode('LINKED_SO');
         setSelectedOrderId(initialOrderId);
       }
-      if (initialSku) {
-        setSelectedSku(initialSku);
-      }
-      if (initialBatchNo) {
-        setSelectedBatchNo(initialBatchNo);
-      }
+      // Start empty unless opened for a product; an order fills in its own product below.
+      setSelectedSku(initialSku || '');
+      setSelectedBatchNo(initialBatchNo || 'AUTO_FEFO');
       setErrorMsg(null);
     }
   }, [isOpen, initialOrderId, initialSku, initialBatchNo]);
 
   // When order changes, synchronize SKU if order has specific items
   useEffect(() => {
-    if (outboundMode === 'LINKED_SO' && selectedOrderId) {
+    if (isOpen && outboundMode === 'LINKED_SO' && selectedOrderId) {
       const order = orders.find((o) => o.id === selectedOrderId || o.salesOrderNo === selectedOrderId);
       if (order && order.items && order.items.length > 0) {
         // Pick first unfulfilled item or first item
@@ -114,7 +112,7 @@ export const OutboundStockModal: React.FC<OutboundStockModalProps> = ({
         }
       }
     }
-  }, [selectedOrderId, outboundMode, orders]);
+  }, [isOpen, selectedOrderId, outboundMode, orders]);
 
   // Available batches for selected SKU
   const availableBatches = useMemo(() => {
@@ -125,7 +123,7 @@ export const OutboundStockModal: React.FC<OutboundStockModalProps> = ({
 
   // Selected SKU Object
   const currentSkuObj = useMemo(() => {
-    return skus.find((s) => s.sku === selectedSku) || skus[0];
+    return skus.find((s) => s.sku === selectedSku);
   }, [skus, selectedSku]);
 
   // Target Batch Object (if not auto FEFO)
@@ -161,8 +159,8 @@ export const OutboundStockModal: React.FC<OutboundStockModalProps> = ({
     e.preventDefault();
     setErrorMsg(null);
 
-    if (!selectedSku) {
-      setErrorMsg('Please select a SKU.');
+    if (!currentSkuObj) {
+      setErrorMsg('Please choose a product from the list.');
       return;
     }
 
@@ -438,20 +436,15 @@ export const OutboundStockModal: React.FC<OutboundStockModalProps> = ({
                 <Layers className="w-3.5 h-3.5 text-slate-500" />
                 <span>Product SKU *</span>
               </label>
-              <select
+              <SkuSearchBox
+                skus={skus}
                 value={selectedSku}
-                onChange={(e) => {
-                  setSelectedSku(e.target.value);
+                onChange={(sku) => {
+                  setSelectedSku(sku);
                   setSelectedBatchNo('AUTO_FEFO');
                 }}
                 className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:outline-none focus:bg-white focus:ring-2 focus:ring-rose-500/20"
-              >
-                {skus.map((s) => (
-                  <option key={s.sku} value={s.sku}>
-                    {s.sku} - {s.name} (Stock: {s.exactQty ?? s.currentQty ?? 0} {s.unit})
-                  </option>
-                ))}
-              </select>
+              />
               {currentSkuObj && (
                 <div className="text-[11px] text-slate-500 flex items-center justify-between px-1">
                   <span>Category: <strong>{currentSkuObj.category}</strong></span>
@@ -628,7 +621,7 @@ export const OutboundStockModal: React.FC<OutboundStockModalProps> = ({
 
             <button
               type="submit"
-              disabled={isSubmitting || maxAvailable <= 0}
+              disabled={isSubmitting || (!!currentSkuObj && maxAvailable <= 0)}
               className="px-6 py-2.5 bg-gradient-to-r from-rose-600 via-rose-700 to-rose-800 hover:from-rose-700 hover:to-rose-900 text-white rounded-xl text-xs font-black shadow-md hover:shadow-lg transition-all flex items-center space-x-2 cursor-pointer disabled:opacity-50"
             >
               <PackageMinus className="w-4 h-4" />
