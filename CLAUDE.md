@@ -53,10 +53,10 @@ change → test at localhost:3000 → `npm test` → commit → push → deploy 
 from the MES `.env`, not the MES web port 3100) into `C:\ApexWMS\backups`, copy `C:\ApexWMS\service` to a backup folder,
 `git pull` on main, `npm ci`, `npm test`, `npm run build`, `npm run build:service`, stop the scheduled task "ApexWMS Service"
 on the server, copy `dist-service\server.cjs` (not `dist\server.cjs`) and the `dist` folder into `C:\ApexWMS\service`,
-start the task, check `service.log`, check from another PC) → tag the version (`wms-main-s`, ...).
+start the task, check `service.log`, check from another PC) → tag the version (`wms-main-t`, ...).
 Everyone uses ApexWMS in the browser; the desktop app (own copy of the screens) is not used, so no reinstall is needed.
-Current deployed version: tag `wms-main-r` (deployed 2026-12-24). The version before it is kept on the
-server in `C:\ApexWMS\service-backup-wms-main-q`. The source code is not on the server: build on the laptop and copy
+Current deployed version: tag `wms-main-s` (deployed 2026-12-28). The version before it is kept on the
+server in `C:\ApexWMS\service-backup-wms-main-r`. The source code is not on the server: build on the laptop and copy
 `server.cjs` (and `dist`, if the screens changed) over.
 
 ## History and decisions
