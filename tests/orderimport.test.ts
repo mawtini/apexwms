@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { decodeCsv, findExisting, matchCustomer, matchSku, nextSalesOrderNo, parseCells, parseOrders, toCartons, toNumber } from '../src/utils/orderImport';
+import { parsePackSizes, readPackSize } from '../src/utils/packSizeImport';
 
 const CUSTOMER_PO = `,PO JANUARY 2027,,,,
 ,TEST COFFEE SDN BHD,,,,DELIVERY (CTN)
@@ -149,4 +150,27 @@ test('customer, orders already entered, and the next sales order number', () => 
   assert.deepEqual(findExisting({ salesOrderNo: '', poNumber: '' }, orders), { sameSo: undefined, samePo: undefined });
   assert.equal(nextSalesOrderNo(orders, new Date(2026, 11, 29)), 'SO-20261229-22');
   assert.equal(nextSalesOrderNo(orders, new Date(2027, 0, 4)), 'SO-20270104-01');
+});
+
+test('pack size import: reads the ProductCode sheet and never guesses', () => {
+  assert.equal(readPackSize('1 KG x 6 PKT/CTN'), 6);
+  assert.equal(readPackSize('1.5 LITER x 6 BTL/CTN'), 6);
+  assert.equal(readPackSize('500 ML x 15 BTL/CTN'), 15);
+  assert.equal(readPackSize('100PCS/CTN'), 100);
+  for (const bad of ['', '12 x 500ML/CTN', '1.5 BTL/CTN', '0', 'abc', '500 ML']) assert.equal(readPackSize(bad), undefined, bad);
+
+  const item = (sku: string, unitsPerCarton?: number, unit = 'Carton') => ({ sku, name: sku, unit, unitsPerCarton });
+  const file = parsePackSizes(
+    'PRODUCT DESCRIPTION,Product Code,HS Code,Shel Life,Pack Size\n' +
+      'a,NEW1,,,1 KG x 6 PKT/CTN\nb,SAME,,,2 LITERS x 3 BTL/CTN\nc,DIFF,,,2 LITERS x 3 BTL/CTN\nd,PUMP,,,100PCS/CTN\n' +
+      'e,EMPTY,,,\nf,ODD,,,one box\ng,GONE,,,1 KG x 6 PKT/CTN\nh,TWICE,,,1 KG x 6 PKT/CTN\nh,TWICE,,,1 KG x 5 PKT/CTN\n',
+    [item('new1'), item('SAME', 3), item('DIFF', 6), item('PUMP', undefined, 'Pcs'), item('EMPTY'), item('ODD'), item('TWICE'), item('MISSING')]
+  );
+  assert.deepEqual(file.rows.map((r) => [r.sku, r.units, r.status]), [['new1', 6, 'NEW'], ['DIFF', 3, 'CHANGE'], ['PUMP', 100, 'PIECES']]);
+  assert.equal(file.same, 1);
+  assert.deepEqual(file.noSize, ['EMPTY']);
+  assert.deepEqual(file.unreadable.map((t) => t.split(':')[0]), ['ODD', 'TWICE']);
+  assert.deepEqual(file.notInCatalog, ['GONE']);
+  assert.deepEqual(file.notInFile, ['MISSING']);
+  assert.equal(parsePackSizes('no headings here', []).hasHeadings, false);
 });

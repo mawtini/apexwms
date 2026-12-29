@@ -2448,6 +2448,50 @@ app.put('/api/sku-pricing', (req, res) => {
   res.json({ success: true, updatedCount: changed.length, skus: changed });
 });
 
+// PUT /api/sku-units-per-carton - set units per carton of many SKUs (Import Pack Sizes). All or nothing.
+// Body: { updates: [{ sku: 'ML221101', unitsPerCarton: 3 }, ...] }. Nothing else of the SKU changes.
+app.put('/api/sku-units-per-carton', (req, res) => {
+  const updates = req.body?.updates;
+  if (!Array.isArray(updates) || updates.length === 0 || updates.length > 5000) {
+    return res.status(400).json({ error: 'Send between 1 and 5000 pack sizes.' });
+  }
+  const planned: Array<{ index: number; units: number }> = [];
+  const seen = new Set<string>();
+  for (const u of updates) {
+    const code = String(u?.sku ?? '').trim();
+    const key = code.toLowerCase();
+    if (!code) return res.status(400).json({ error: 'Each pack size needs a SKU code.' });
+    if (seen.has(key)) return res.status(400).json({ error: `SKU '${code}' appears more than once.` });
+    seen.add(key);
+    const units = parseUnitsPerCarton(u?.unitsPerCarton);
+    if (!units.ok || units.value === undefined) {
+      return res.status(400).json({ error: `Units per carton for '${code}' must be a whole number, 1 or more.` });
+    }
+    const index = skusState.findIndex((s) => s.sku.toLowerCase() === key);
+    if (index === -1) return res.status(404).json({ error: `SKU '${code}' not found in catalog.` });
+    if (skusState[index].unitsPerCarton !== units.value) planned.push({ index, units: units.value });
+  }
+
+  const me = (req as any).user as StoredUser | undefined;
+  for (const { index, units } of planned) {
+    const before = skusState[index];
+    skusState[index] = { ...before, unitsPerCarton: units };
+    auditLogsState.unshift({
+      id: `AUD-${uid()}`,
+      timestamp: nowStamp(),
+      userId: me?.id || 'SYSTEM',
+      userName: me?.name || 'System',
+      userRole: me?.role || 'Admin',
+      actionCategory: 'INVENTORY',
+      actionType: 'SKU_UPDATED',
+      targetEntity: before.sku,
+      details: `Units per carton of '${before.sku}' changed from ${before.unitsPerCarton ?? 'not set'} to ${units} (pack size import).`,
+      severity: 'INFO'
+    });
+  }
+  res.json({ success: true, updatedCount: planned.length });
+});
+
 // PUT /api/categories/rename - Rename an existing category globally across all SKUs and Batches
 app.put('/api/categories/rename', (req, res) => {
   const { oldCategory, newCategory } = req.body;

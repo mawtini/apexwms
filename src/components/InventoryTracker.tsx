@@ -45,6 +45,7 @@ import {
 } from 'lucide-react';
 import { Batch, Location, ProductSKU, StockMovement, AuditCategory, PurchaseOrder, ZoneType, WarehouseFacility, StorageZone, PickOrder } from '../types/wms';
 import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
+import { PackSizeImportModal } from './PackSizeImportModal';
 import { receiveInboundStock, moveLotToFacility, toggleBatchQuarantine, fetchPurchaseOrders, createPurchaseOrder, deletePurchaseOrder, clearStockMovements, syncCatcherGourmetMatrix, createSKU, updateSKU, deleteSKU, deleteBatch, renameCategory, deleteCategory, adjustStock, createLocation, updateLocation, deleteLocation, createFacility, updateFacility, deleteFacility, createZone, updateZone, deleteZone } from '../services/api';
 import { InventoryReportGenerator } from './InventoryReportGenerator';
 import { RealtimeDashboard } from './RealtimeDashboard';
@@ -276,6 +277,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
 
   // CSV Import state
   const [showCsvImportModal, setShowCsvImportModal] = useState(false);
+  const [showPackSizeModal, setShowPackSizeModal] = useState(false);
 
   // Stock Take Adjustment state
   const [showStockTakeModal, setShowStockTakeModal] = useState(false);
@@ -2047,6 +2049,15 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 <FolderEdit className="w-4 h-4 text-purple-600" />
                 <span>Manage Categories</span>
               </button>
+              {canModifyStock && (
+                <button
+                  onClick={() => setShowPackSizeModal(true)}
+                  title="Fill units per carton for many SKUs from the ProductCode sheet (CSV)"
+                  className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs"
+                >
+                  <span>Import Pack Sizes</span>
+                </button>
+              )}
               <button
                 onClick={() => setShowCreateSkuModal(true)}
                 className="flex items-center space-x-1.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs"
@@ -4941,6 +4952,19 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {showPackSizeModal && (
+        <PackSizeImportModal
+          skus={skus}
+          onClose={() => setShowPackSizeModal(false)}
+          onSuccess={(msg) => {
+            setShowPackSizeModal(false);
+            setPoSuccessToast(msg);
+            onRefresh();
+            setTimeout(() => setPoSuccessToast(null), 6000);
+          }}
+        />
       )}
 
       {/* CSV Import Modal */}

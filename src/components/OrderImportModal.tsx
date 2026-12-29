@@ -1,8 +1,9 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, Check, FileSpreadsheet, Upload, X } from 'lucide-react';
+import { AlertTriangle, Check, FileSpreadsheet, X } from 'lucide-react';
 import { CustomerProfile, PickOrder, ProductSKU } from '../types/wms';
+import { CsvInput } from './CsvInput';
 import { SkuSearchBox } from './SkuSearchBox';
-import { decodeCsv, findExisting, ImportLine, matchCustomer, matchSku, parseOrders, toCartons } from '../utils/orderImport';
+import { findExisting, ImportLine, matchCustomer, matchSku, parseOrders, toCartons } from '../utils/orderImport';
 
 export interface ImportedOrder {
   salesOrderNo: string;
@@ -32,8 +33,6 @@ interface LineEdit {
 export const OrderImportModal: React.FC<OrderImportModalProps> = ({ isOpen, onClose, skus, customers, orders, onApply }) => {
   const [text, setText] = useState('');
   const [fileName, setFileName] = useState('');
-  const [fileError, setFileError] = useState('');
-  const [isDragOver, setIsDragOver] = useState(false);
   const [orderIndex, setOrderIndex] = useState(0);
   const [edits, setEdits] = useState<Record<string, LineEdit>>({});
 
@@ -50,22 +49,8 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({ isOpen, onCl
   const loadText = (next: string, name: string) => {
     setText(next);
     setFileName(name);
-    setFileError('');
     setOrderIndex(0);
     setEdits({});
-  };
-
-  const loadFile = async (file: File) => {
-    if (!/\.(csv|txt)$/i.test(file.name)) {
-      loadText('', '');
-      setFileError(
-        /\.xls[xmb]?$/i.test(file.name)
-          ? 'This is an Excel file. In Excel, open the sheet with the order and use File > Save As > "CSV UTF-8 (Comma delimited)". Then choose that .csv file. Or copy the cells in Excel and paste them below.'
-          : 'Please choose a .csv file. PDF files cannot be read yet.'
-      );
-      return;
-    }
-    loadText(decodeCsv(await file.arrayBuffer()), file.name);
   };
 
   const editKey = (line: ImportLine) => `${orderIndex}:${line.row}`;
@@ -159,46 +144,14 @@ export const OrderImportModal: React.FC<OrderImportModalProps> = ({ isOpen, onCl
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <label
-              onDragOver={(e) => {
-                e.preventDefault();
-                setIsDragOver(true);
-              }}
-              onDragLeave={() => setIsDragOver(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setIsDragOver(false);
-                if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0]);
-              }}
-              className={`border-2 border-dashed rounded-xl p-4 flex flex-col items-center justify-center text-center cursor-pointer ${
-                isDragOver ? 'border-indigo-500 bg-indigo-50' : 'border-slate-300 hover:border-indigo-400 bg-slate-50'
-              }`}
-            >
-              <input
-                type="file"
-                accept=".csv,.txt"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files?.[0]) loadFile(e.target.files[0]);
-                  e.target.value = ''; // so the same file can be chosen again after a correction
-                }}
-              />
-              <Upload className="w-6 h-6 text-indigo-500 mb-1" />
-              <span className="text-xs font-bold text-slate-800">{fileName || 'Click to choose a CSV file, or drop it here'}</span>
-              <span className="text-[11px] text-slate-500 mt-0.5">A customer PO, or a month of the Sales Order sheet</span>
-            </label>
-            <textarea
-              rows={4}
-              aria-label="Paste cells from Excel"
-              value={fileName ? '' : text}
-              onChange={(e) => loadText(e.target.value, '')}
-              placeholder="Or copy the cells in Excel (from the customer name down to the last product) and paste them here"
-              className="w-full bg-slate-50 border border-slate-300 rounded-xl p-3 text-xs font-mono focus:bg-white focus:outline-none focus:border-indigo-500"
-            />
-          </div>
+          <CsvInput
+            text={text}
+            fileName={fileName}
+            onLoad={loadText}
+            hint="A customer PO, or a month of the Sales Order sheet"
+            pasteHint="Or copy the cells in Excel (from the customer name down to the last product) and paste them here"
+          />
 
-          {fileError && warning(fileError, true)}
           {text.trim() && !order &&
             warning(
               'No order found. The file needs a heading row with the product (Item Desc, or PRODUCT DESCRIPTION) and the quantity (QTY, CTN, or Order QTY (CTN)), and at least one line with a quantity.',
