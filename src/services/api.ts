@@ -384,6 +384,7 @@ export async function createSKU(skuData: {
   safetyStock: number;
   barcode: string;
   storageZone: 'COLD_STORAGE' | 'HIGH_VELOCITY' | 'DRY' | 'HAZMAT';
+  unitsPerCarton?: number | null;
 }): Promise<ProductSKU> {
   const res = await apiFetch('/api/skus', {
     method: 'POST',
@@ -406,6 +407,7 @@ export async function updateSKU(skuCode: string, skuData: {
   reorderPoint?: number;
   safetyStock?: number;
   storageZone?: 'COLD_STORAGE' | 'HIGH_VELOCITY' | 'DRY' | 'HAZMAT';
+  unitsPerCarton?: number | null; // null clears it
 }): Promise<ProductSKU> {
   const res = await apiFetch(`/api/skus/${encodeURIComponent(skuCode)}`, {
     method: 'PUT',

@@ -2122,6 +2122,14 @@ app.get('/api/purchase-orders', (req, res) => {
   res.json(purchaseOrdersState);
 });
 
+// Units per carton: a whole number from 1, or empty (null / '') when it is not known yet.
+function parseUnitsPerCarton(value: unknown): { ok: boolean; value?: number } {
+  if (value === undefined || value === null || String(value).trim() === '') return { ok: true };
+  const n = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN;
+  return Number.isSafeInteger(n) && n >= 1 ? { ok: true, value: n } : { ok: false };
+}
+const UNITS_PER_CARTON_ERROR = 'Units per carton must be a whole number, 1 or more (or empty).';
+
 // POST /api/skus - Create new SKU catalog entry
 app.post('/api/skus', (req, res) => {
   const { sku, name, category, description, unit, reorderPoint, safetyStock, barcode, storageZone } = req.body;
@@ -2135,6 +2143,9 @@ app.post('/api/skus', (req, res) => {
     return res.status(400).json({ error: `SKU code '${sku}' already exists in catalog.` });
   }
 
+  const unitsPerCarton = parseUnitsPerCarton(req.body.unitsPerCarton);
+  if (!unitsPerCarton.ok) return res.status(400).json({ error: UNITS_PER_CARTON_ERROR });
+
   const newSku: ProductSKU = {
     sku: sku.toUpperCase().trim(),
     name: name.trim(),
@@ -2145,7 +2156,8 @@ app.post('/api/skus', (req, res) => {
     safetyStock: Number(safetyStock || 50),
     weightPerUnitKg: Number(req.body.weightPerUnitKg || 1.2),
     barcode: barcode || `890${Math.floor(100000000 + Math.random() * 900000000)}`,
-    storageZone: storageZone || 'DRY'
+    storageZone: storageZone || 'DRY',
+    ...(unitsPerCarton.value !== undefined && { unitsPerCarton: unitsPerCarton.value })
   };
 
   skusState.unshift(newSku);
@@ -2179,6 +2191,9 @@ app.put('/api/skus/:skuCode', (req, res) => {
     return res.status(404).json({ error: `SKU '${skuCode}' not found in catalog.` });
   }
 
+  const unitsPerCarton = parseUnitsPerCarton(req.body.unitsPerCarton);
+  if (!unitsPerCarton.ok) return res.status(400).json({ error: UNITS_PER_CARTON_ERROR });
+
   const existing = skusState[targetIndex];
   const oldCategory = existing.category;
   const updatedSku: ProductSKU = {
@@ -2192,6 +2207,15 @@ app.put('/api/skus/:skuCode', (req, res) => {
     ...(storageZone && { storageZone }),
     ...(weightPerUnitKg !== undefined && { weightPerUnitKg: Number(weightPerUnitKg) })
   };
+  // Not sent = keep the saved value; sent empty = clear it.
+  if (req.body.unitsPerCarton !== undefined) {
+    if (unitsPerCarton.value === undefined) delete updatedSku.unitsPerCarton;
+    else updatedSku.unitsPerCarton = unitsPerCarton.value;
+  }
+  const cartonNote =
+    updatedSku.unitsPerCarton !== existing.unitsPerCarton
+      ? ` Units per carton changed from ${existing.unitsPerCarton ?? 'not set'} to ${updatedSku.unitsPerCarton ?? 'not set'}.`
+      : '';
 
   skusState[targetIndex] = updatedSku;
 
@@ -2215,7 +2239,7 @@ app.put('/api/skus/:skuCode', (req, res) => {
     actionCategory: 'INVENTORY',
     actionType: 'SKU_UPDATED',
     targetEntity: updatedSku.sku,
-    details: `Updated SKU '${updatedSku.sku}' details. Category changed from '${oldCategory}' to '${updatedSku.category}'.`,
+    details: `Updated SKU '${updatedSku.sku}' details. Category changed from '${oldCategory}' to '${updatedSku.category}'.${cartonNote}`,
     severity: 'INFO'
   };
   auditLogsState.unshift(auditEntry);
