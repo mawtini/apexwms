@@ -33,12 +33,15 @@ import {
   AlertTriangle,
   Lock,
   Unlock,
-  PackageMinus
+  PackageMinus,
+  Upload
 } from 'lucide-react';
 import { ProductSKU, PickOrder, OrderItem, Batch, AuditCategory, CustomerProfile } from '../types/wms';
 import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
 import { OutboundStockModal } from './OutboundStockModal';
 import { SkuSearchBox } from './SkuSearchBox';
+import { ImportedOrder, OrderImportModal } from './OrderImportModal';
+import { nextSalesOrderNo } from '../utils/orderImport';
 import {
   createSalesOrder,
   updateSalesOrderAllocation,
@@ -94,6 +97,7 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
 
   // New Sales Order Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [newCustomerName, setNewCustomerName] = useState('ZUS Coffee Malaysia HQ');
   const [newPoNumber, setNewPoNumber] = useState(`PO-ZUS-${Math.floor(1000 + Math.random() * 9000)}`);
   const [newSoNumber, setNewSoNumber] = useState(`SO-2026-${Math.floor(8000 + Math.random() * 1000)}`);
@@ -514,6 +518,18 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
     );
   };
 
+  // Import Order window: put the checked order in the form. It is saved only by "Create Order".
+  const handleApplyImport = (imported: ImportedOrder) => {
+    setNewCustomerName(imported.customerName);
+    setNewPoNumber(imported.poNumber);
+    setNewSoNumber(imported.salesOrderNo || nextSalesOrderNo(orders, new Date()));
+    setNewDeliveryDate(''); // not in the file: the user must choose it
+    setNewPriority('NORMAL');
+    setNewRemark(imported.remark);
+    setNewItemRows(imported.items.map((i) => ({ ...newItemRow(i.qty, i.remark), sku: i.sku })));
+    setShowImportModal(false);
+  };
+
   // Submit Create Order
   const handleCreateSalesOrder = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -557,6 +573,7 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
       setNewSoNumber(`SO-2026-${Math.floor(8000 + Math.random() * 1000)}`);
       setNewPoNumber(`PO-SFC-${Math.floor(1000 + Math.random() * 9000)}`);
       setNewItemRows([newItemRow(30)]);
+      setNewRemark('');
       await onRefresh();
     } catch (err: any) {
       alert(`Failed to create sales order: ${err.message}`);
@@ -1231,14 +1248,25 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-xs uppercase tracking-wider text-slate-800">Order Line Items & Allocation</h4>
-                  <button
-                    type="button"
-                    onClick={handleAddModalRow}
-                    className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold flex items-center space-x-1 cursor-pointer transition-all"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Item Line</span>
-                  </button>
+                  <div className="flex items-center space-x-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowImportModal(true)}
+                      title="Fill this form from a customer PO or the Sales Order sheet (CSV)"
+                      className="px-3 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-bold flex items-center space-x-1 cursor-pointer transition-all"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Import Order (CSV)</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddModalRow}
+                      className="px-3 py-1 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-bold flex items-center space-x-1 cursor-pointer transition-all"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Item Line</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="border border-slate-200 rounded-xl overflow-hidden">
@@ -1349,6 +1377,15 @@ export const SalesOrderManager: React.FC<SalesOrderManagerProps> = ({
           </div>
         </div>
       )}
+
+      <OrderImportModal
+        isOpen={showCreateModal && showImportModal}
+        onClose={() => setShowImportModal(false)}
+        skus={skus}
+        customers={customers}
+        orders={orders}
+        onApply={handleApplyImport}
+      />
 
       {/* CUSTOMER DIRECTORY MODAL */}
       {showCustomerModal && (

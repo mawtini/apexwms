@@ -45,6 +45,7 @@ import {
 } from 'lucide-react';
 import { Batch, Location, ProductSKU, StockMovement, AuditCategory, PurchaseOrder, ZoneType, WarehouseFacility, StorageZone, PickOrder } from '../types/wms';
 import { UserProfile, UserRole, WmsPermission, hasPermission } from '../types/roles';
+import { PackSizeImportModal } from './PackSizeImportModal';
 import { receiveInboundStock, moveLotToFacility, toggleBatchQuarantine, fetchPurchaseOrders, createPurchaseOrder, deletePurchaseOrder, clearStockMovements, syncCatcherGourmetMatrix, createSKU, updateSKU, deleteSKU, deleteBatch, renameCategory, deleteCategory, adjustStock, createLocation, updateLocation, deleteLocation, createFacility, updateFacility, deleteFacility, createZone, updateZone, deleteZone } from '../services/api';
 import { InventoryReportGenerator } from './InventoryReportGenerator';
 import { RealtimeDashboard } from './RealtimeDashboard';
@@ -252,6 +253,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
   const [customCreateCategoryInput, setCustomCreateCategoryInput] = useState('');
   const [skuDescription, setSkuDescription] = useState('');
   const [skuUnit, setSkuUnit] = useState('cases');
+  const [skuUnitsPerCarton, setSkuUnitsPerCarton] = useState(''); // text, so it can be left empty
   const [skuReorderPoint, setSkuReorderPoint] = useState<number>(100);
   const [skuSafetyStock, setSkuSafetyStock] = useState<number>(50);
   const [skuBarcode, setSkuBarcode] = useState('');
@@ -267,6 +269,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
   const [customEditCategoryInput, setCustomEditCategoryInput] = useState('');
   const [editSkuDescription, setEditSkuDescription] = useState('');
   const [editSkuUnit, setEditSkuUnit] = useState('cases');
+  const [editSkuUnitsPerCarton, setEditSkuUnitsPerCarton] = useState('');
   const [editSkuReorderPoint, setEditSkuReorderPoint] = useState<number>(100);
   const [editSkuSafetyStock, setEditSkuSafetyStock] = useState<number>(50);
   const [editSkuStorageZone, setEditSkuStorageZone] = useState<'COLD_STORAGE' | 'HIGH_VELOCITY' | 'DRY' | 'HAZMAT'>('DRY');
@@ -274,6 +277,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
 
   // CSV Import state
   const [showCsvImportModal, setShowCsvImportModal] = useState(false);
+  const [showPackSizeModal, setShowPackSizeModal] = useState(false);
 
   // Stock Take Adjustment state
   const [showStockTakeModal, setShowStockTakeModal] = useState(false);
@@ -817,6 +821,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
     setCustomEditCategoryInput('');
     setEditSkuDescription(sku.description || '');
     setEditSkuUnit(sku.unit || 'cases');
+    setEditSkuUnitsPerCarton(sku.unitsPerCarton ? String(sku.unitsPerCarton) : '');
     setEditSkuReorderPoint(sku.reorderPoint);
     setEditSkuSafetyStock(sku.safetyStock);
     setEditSkuStorageZone(sku.storageZone || 'DRY');
@@ -840,6 +845,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
         category: finalCategory,
         description: editSkuDescription,
         unit: editSkuUnit,
+        unitsPerCarton: editSkuUnitsPerCarton.trim() === '' ? null : Number(editSkuUnitsPerCarton),
         reorderPoint: Number(editSkuReorderPoint),
         safetyStock: Number(editSkuSafetyStock),
         storageZone: editSkuStorageZone
@@ -882,6 +888,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
         category: finalCategory,
         description: skuDescription,
         unit: skuUnit,
+        unitsPerCarton: skuUnitsPerCarton.trim() === '' ? null : Number(skuUnitsPerCarton),
         reorderPoint: Number(skuReorderPoint),
         safetyStock: Number(skuSafetyStock),
         barcode: skuBarcode || `890${Math.floor(100000000 + Math.random() * 900000000)}`,
@@ -904,6 +911,7 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
       setSkuName('');
       setSkuDescription('');
       setSkuBarcode('');
+      setSkuUnitsPerCarton('');
       setIsCustomCreateCategoryMode(false);
       setCustomCreateCategoryInput('');
       onRefresh();
@@ -2041,6 +2049,15 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 <FolderEdit className="w-4 h-4 text-purple-600" />
                 <span>Manage Categories</span>
               </button>
+              {canModifyStock && (
+                <button
+                  onClick={() => setShowPackSizeModal(true)}
+                  title="Fill units per carton for many SKUs from the ProductCode sheet (CSV)"
+                  className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-300 rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs"
+                >
+                  <span>Import Pack Sizes</span>
+                </button>
+              )}
               <button
                 onClick={() => setShowCreateSkuModal(true)}
                 className="flex items-center space-x-1.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-500 text-white rounded-lg text-xs font-bold transition-all cursor-pointer shadow-xs"
@@ -2132,6 +2149,9 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                         <div className="flex items-center justify-between text-[11px] font-mono text-slate-600 pt-1">
                           <span>Reorder Point: <strong className="text-amber-700">{sku.reorderPoint}</strong></span>
                           <span>Safety Stock: <strong className="text-slate-800">{sku.safetyStock}</strong></span>
+                        </div>
+                        <div className={`text-[11px] font-mono ${sku.unitsPerCarton ? 'text-slate-600' : 'text-slate-400 italic'}`}>
+                          {sku.unitsPerCarton ? `${sku.unitsPerCarton} per carton` : 'Units per carton not set'}
                         </div>
                       </div>
                     </div>
@@ -2229,6 +2249,9 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                           <td className="p-3.5 text-slate-600 font-semibold">{skuFacilityNames(sku.sku)}</td>
                           <td className={`p-3.5 text-right font-mono font-extrabold text-sm ${isReorderNeeded ? 'text-amber-700' : 'text-slate-900'}`}>
                             {stock} <span className="text-xs font-normal text-slate-500">{sku.unit}</span>
+                            <div className={`text-[10px] font-normal ${sku.unitsPerCarton ? 'text-slate-500' : 'text-slate-400 italic'}`}>
+                              {sku.unitsPerCarton ? `${sku.unitsPerCarton} per carton` : 'Units per carton not set'}
+                            </div>
                           </td>
                           <td className="p-3.5 text-right font-mono text-slate-600 font-semibold">{sku.reorderPoint}</td>
                           <td className="p-3.5 text-right font-mono text-slate-600">{sku.safetyStock}</td>
@@ -2359,6 +2382,9 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                               <div className="mt-2 flex items-center justify-between text-xs font-mono text-slate-600">
                                 <span>Stock: <strong className={isReorderNeeded ? 'text-amber-700' : 'text-slate-900'}>{stock} {sku.unit}</strong></span>
                                 <span>Min Reorder: <strong>{sku.reorderPoint}</strong></span>
+                              </div>
+                              <div className={`mt-1 text-[11px] font-mono ${sku.unitsPerCarton ? 'text-slate-500' : 'text-slate-400 italic'}`}>
+                                {sku.unitsPerCarton ? `${sku.unitsPerCarton} per carton` : 'Units per carton not set'}
                               </div>
                             </div>
 
@@ -3945,6 +3971,20 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                 </div>
               </div>
 
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Units per Carton (Optional)</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="e.g. 6"
+                  value={skuUnitsPerCarton}
+                  onChange={(e) => setSkuUnitsPerCarton(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-sm text-slate-900 font-mono focus:bg-white focus:outline-none focus:border-purple-500"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">How many bottles or packets are in one carton. Leave empty if not known. Stock is still counted in cartons.</p>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
 
                 <div>
@@ -4121,6 +4161,20 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
                     className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-sm text-slate-900 font-mono focus:bg-white focus:outline-none focus:border-purple-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Units per Carton (Optional)</label>
+                <input
+                  type="number"
+                  min="1"
+                  step="1"
+                  placeholder="e.g. 6"
+                  value={editSkuUnitsPerCarton}
+                  onChange={(e) => setEditSkuUnitsPerCarton(e.target.value)}
+                  className="w-full bg-slate-50 border border-slate-300 rounded-lg p-2 text-sm text-slate-900 font-mono focus:bg-white focus:outline-none focus:border-purple-500"
+                />
+                <p className="text-[11px] text-slate-500 mt-1">How many bottles or packets are in one carton. Leave empty if not known. Stock is still counted in cartons.</p>
               </div>
 
 
@@ -4898,6 +4952,19 @@ export const InventoryTracker: React.FC<InventoryTrackerProps> = ({
             </form>
           </div>
         </div>
+      )}
+
+      {showPackSizeModal && (
+        <PackSizeImportModal
+          skus={skus}
+          onClose={() => setShowPackSizeModal(false)}
+          onSuccess={(msg) => {
+            setShowPackSizeModal(false);
+            setPoSuccessToast(msg);
+            onRefresh();
+            setTimeout(() => setPoSuccessToast(null), 6000);
+          }}
+        />
       )}
 
       {/* CSV Import Modal */}

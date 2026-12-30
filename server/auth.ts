@@ -137,6 +137,7 @@ const RULES: Rule[] = [
 
   // Unit pricing: the handler also insists the caller's role is Admin.
   { method: '*', path: /^\/api\/sku-pricing$/, need: ['settings:manage'] },
+  { method: '*', path: /^\/api\/sku-units-per-carton$/, need: ['inventory:write'] },
   // Deleting a SKU: the handler also insists the caller's role is Admin.
   { method: 'DELETE', path: /^\/api\/skus\/[^/]+$/, need: ['settings:manage'] },
   // Deleting a lot: the handler also insists the caller's role is Admin and the lot is empty.

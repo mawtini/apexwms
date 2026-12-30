@@ -72,6 +72,7 @@ export interface ProductSKU {
   name: string;
   category: string;
   unit: string; // e.g., Box, Pallet, Carton, Kg, Bottle, Pcs
+  unitsPerCarton?: number; // bottles / packets in one carton (whole number); not set = not entered yet
   reorderPoint: number;
   safetyStock: number;
   minStockLevel?: number;

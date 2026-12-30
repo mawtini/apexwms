@@ -384,6 +384,7 @@ export async function createSKU(skuData: {
   safetyStock: number;
   barcode: string;
   storageZone: 'COLD_STORAGE' | 'HIGH_VELOCITY' | 'DRY' | 'HAZMAT';
+  unitsPerCarton?: number | null;
 }): Promise<ProductSKU> {
   const res = await apiFetch('/api/skus', {
     method: 'POST',
@@ -406,6 +407,7 @@ export async function updateSKU(skuCode: string, skuData: {
   reorderPoint?: number;
   safetyStock?: number;
   storageZone?: 'COLD_STORAGE' | 'HIGH_VELOCITY' | 'DRY' | 'HAZMAT';
+  unitsPerCarton?: number | null; // null clears it
 }): Promise<ProductSKU> {
   const res = await apiFetch(`/api/skus/${encodeURIComponent(skuCode)}`, {
     method: 'PUT',
@@ -467,6 +469,23 @@ export async function updateSkuPrices(
   }
   const result = await res.json();
   return { updatedCount: result.updatedCount, skus: result.skus };
+}
+
+// Set units per carton of many SKUs in one all-or-nothing request. Returns how many changed.
+export async function updateUnitsPerCarton(updates: Array<{ sku: string; unitsPerCarton: number }>): Promise<number> {
+  const res = await apiFetch('/api/sku-units-per-carton', {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ updates })
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    if (!err.error && res.status === 404) {
+      throw new Error('The WMS server does not have the pack size import yet. Update server.cjs on the server PC and restart the ApexWMS service.');
+    }
+    throw new Error(err.error || `Failed to save pack sizes (server replied ${res.status}).`);
+  }
+  return (await res.json()).updatedCount;
 }
 
 export async function renameCategory(oldCategory: string, newCategory: string) {

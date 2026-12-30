@@ -479,6 +479,57 @@ test('PO purchase orders always use the SKU price from Unit Pricing; unpriced SK
   assert.equal((await api('POST', '/api/purchase-orders', { sku: 'NO-SUCH', reorderQuantity: 3 })).status, 404);
 });
 
+// ------------------------------------------------------------------ units per carton (used to turn bottles into cartons)
+test('CTN units per carton can be set, kept, cleared, and bad values are refused', async () => {
+  const code = 'TEST-CTN-01';
+  const saved = async () => (await inv()).skus.find((s) => s.sku === code);
+  assert.equal((await api('POST', '/api/skus', { sku: code, name: 'Carton Test', category: 'Test', unitsPerCarton: 2.5 })).status, 400);
+  assert.equal(await saved(), undefined, 'a refused SKU must not be created');
+
+  assert.equal((await api('POST', '/api/skus', { sku: code, name: 'Carton Test', category: 'Test', unitsPerCarton: 6 })).status, 200);
+  assert.equal((await saved()).unitsPerCarton, 6);
+
+  // an edit that does not send the field, and an SKU CSV import, both leave it alone
+  assert.equal((await api('PUT', `/api/skus/${code}`, { name: 'Carton Test 2' })).status, 200);
+  await api('POST', '/api/inventory/import-skus', { items: [{ sku: code, name: 'Carton Test 3', category: 'Test' }], mode: 'OVERWRITE' });
+  assert.equal((await saved()).name, 'Carton Test 3');
+  assert.equal((await saved()).unitsPerCarton, 6);
+
+  for (const bad of [0, -3, 1.5, 'abc', true, [6]]) {
+    assert.equal((await api('PUT', `/api/skus/${code}`, { name: 'Bad', unitsPerCarton: bad })).status, 400, `must refuse ${JSON.stringify(bad)}`);
+  }
+  assert.equal((await saved()).name, 'Carton Test 3', 'a refused edit must change nothing');
+
+  assert.equal((await api('PUT', `/api/skus/${code}`, { unitsPerCarton: 15 })).status, 200);
+  assert.equal((await saved()).unitsPerCarton, 15);
+  assert.equal((await api('PUT', `/api/skus/${code}`, { unitsPerCarton: null })).status, 200);
+  assert.equal((await saved()).unitsPerCarton, undefined);
+  assert.equal((await api('DELETE', `/api/skus/${code}`)).status, 200);
+});
+
+test('CTN pack size import saves all rows or none, and changes nothing else', async () => {
+  const save = (updates, token) => api('PUT', '/api/sku-units-per-carton', { updates }, token);
+  const before = (await inv()).skus;
+  const [a, b] = before;
+  const now = async (code) => (await inv()).skus.find((s) => s.sku === code);
+
+  const good = { sku: a.sku, unitsPerCarton: 6 };
+  for (const bad of [{ sku: b.sku, unitsPerCarton: 0 }, { sku: b.sku, unitsPerCarton: '' }, { sku: b.sku }, { sku: a.sku, unitsPerCarton: 3 }, {}]) {
+    assert.equal((await save([good, bad])).status, 400);
+  }
+  assert.equal((await save([good, { sku: 'NO-SUCH-SKU', unitsPerCarton: 6 }])).status, 404);
+  assert.equal((await save([])).status, 400);
+  assert.equal((await save([good], '')).status, 401);
+  assert.equal((await now(a.sku)).unitsPerCarton, a.unitsPerCarton, 'a refused save must change nothing');
+
+  const r = await save([good, { sku: b.sku.toLowerCase(), unitsPerCarton: 15 }]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.updatedCount, 2);
+  assert.deepEqual(await now(a.sku), { ...a, unitsPerCarton: 6 });
+  assert.deepEqual(await now(b.sku), { ...b, unitsPerCarton: 15 });
+  assert.equal((await save([good])).body.updatedCount, 0, 'the same value again is not a change');
+});
+
 // ------------------------------------------------------------------ delete SKU (Admin only, blocked while in use)
 test('DELSKU only an Admin can delete a SKU, and not while it has stock or open orders', async () => {
   // a brand-new SKU with nothing attached can be deleted
