@@ -43,6 +43,10 @@ and say which file to change and why.
 - In production ApexWMS waits for SQL Server at start-up (retries every 5 s, every 120 s after a refused login) and
   never falls back to temporary memory. Don't remove this.
 - ApexWMS keeps data in memory and saves only the rows it changed. Nothing else writes to its SQL tables directly.
+- **Order import** (Sales Orders > New Sales Order > Import Order (CSV), `src/utils/orderImport.ts`): orders are in cartons;
+  bottles and packets are converted with the SKU's `unitsPerCarton` (filled by Inventory > Import Pack Sizes). Never round or
+  guess: unclear products and part cartons are left to the user. Customers write the old code (`ML251101`) for the new recipe
+  (`ML251101-1`), so always ask when both exist. Not built: remembered customer names, PDF orders (Swire), past 2026 orders.
 - Never commit `.env`, backups (`*.bak`, `*.dump`) or passwords. They are in `.gitignore`.
 - Don't run `npm audit fix --force`.
 - One commit per change, with a clear message. Say when a change needs a database change on the server.
@@ -53,10 +57,10 @@ change → test at localhost:3000 → `npm test` → commit → push → deploy 
 from the MES `.env`, not the MES web port 3100) into `C:\ApexWMS\backups`, copy `C:\ApexWMS\service` to a backup folder,
 `git pull` on main, `npm ci`, `npm test`, `npm run build`, `npm run build:service`, stop the scheduled task "ApexWMS Service"
 on the server, copy `dist-service\server.cjs` (not `dist\server.cjs`) and the `dist` folder into `C:\ApexWMS\service`,
-start the task, check `service.log`, check from another PC) → tag the version (`wms-main-t`, ...).
+start the task, check `service.log`, check from another PC) → tag the version (`wms-main-u`, ...).
 Everyone uses ApexWMS in the browser; the desktop app (own copy of the screens) is not used, so no reinstall is needed.
-Current deployed version: tag `wms-main-s` (deployed 2026-12-28). The version before it is kept on the
-server in `C:\ApexWMS\service-backup-wms-main-r`. The source code is not on the server: build on the laptop and copy
+Current deployed version: tag `wms-main-t` (deployed 2026-12-30). The version before it is kept on the
+server in `C:\ApexWMS\service-backup-wms-main-s`. The source code is not on the server: build on the laptop and copy
 `server.cjs` (and `dist`, if the screens changed) over.
 
 ## History and decisions
